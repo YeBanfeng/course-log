@@ -176,6 +176,30 @@
 
 **心得：** 这个项目让我第一次完整走了一遍"传感器—处理—执行"的链路。最深的体会是：参数的含义必须靠实验确认，文档里的一个数字可能完全不是你以为的意思；而系统跑不起来时，问题往往不在算法本身，而在内存、时序和初始化这些"边缘"的地方。把一个模块单独验证通过，再逐段接起来，是这学期最有效的方法。
 
+
+**制作过程照片（个人独立完成）：**
+
+
+
+<table>
+<tr>
+<td width="50%"><img src="midterm-01.jpg" width="100%"><br><sub>在电脑前连接电路、检查接线并调试</sub></td>
+<td width="50%"><img src="midterm-02.jpg" width="100%"><br><sub>手持 3D 打印结构件与蓝色导轨，检查装配</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="midterm-03.jpg" width="100%"><br><sub>正面展示组装中的窗帘机构</sub></td>
+<td width="50%"><img src="midterm-04.jpg" width="100%"><br><sub>俯视装配：紫色外壳、蓝色滑轨与连接件</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="midterm-05.jpg" width="100%"><br><sub>对照三维模型与桌上的零件</sub></td>
+<td width="50%"><img src="midterm-06.jpg" width="100%"><br><sub>使用 Bambu Lab A1 打印蓝色结构件</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="midterm-07.jpg" width="100%"><br><sub>在电脑上查看/修改机构三维装配模型</sub></td>
+<td width="50%">&nbsp;</td>
+</tr>
+</table>
+
 项目源码与说明见 [`midterm-project/`](midterm-project/README.md)。
 
 ---
