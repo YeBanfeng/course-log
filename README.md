@@ -2,6 +2,8 @@
 
 **姓名：** 吴昊东　　**学号：** 2025112507　　**学院：** 计算机学院
 
+**在线日志（HTMLLog）：** <https://yebanfeng.github.io/course-log/>
+
 ---
 
 ## 写在前面
