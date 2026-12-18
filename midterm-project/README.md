@@ -98,7 +98,30 @@ F,9,0.23,0.642,0.535,0.191,0.287,61,109.8,0
 F,23,0.25,0.361,0.435,0.172,0.246,40,72.0,0
 ```
 
-## 7. 调试中遇到的问题
+## 7. 制作过程照片
+
+本项目为个人独立完成。以下照片记录了建模、3D 打印、装配和调试过程。
+
+<table>
+<tr>
+<td width="50%"><img src="../images/midterm-01.jpg" width="100%"><br><sub>在电脑前连接电路、检查接线并调试</sub></td>
+<td width="50%"><img src="../images/midterm-02.jpg" width="100%"><br><sub>手持 3D 打印结构件与蓝色导轨，检查装配</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="../images/midterm-03.jpg" width="100%"><br><sub>正面展示组装中的窗帘机构</sub></td>
+<td width="50%"><img src="../images/midterm-04.jpg" width="100%"><br><sub>俯视装配：紫色外壳、蓝色滑轨与连接件</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="../images/midterm-05.jpg" width="100%"><br><sub>对照三维模型与桌上的零件</sub></td>
+<td width="50%"><img src="../images/midterm-06.jpg" width="100%"><br><sub>使用 Bambu Lab A1 打印蓝色结构件</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="../images/midterm-07.jpg" width="100%"><br><sub>在电脑上查看/修改机构三维装配模型</sub></td>
+<td width="50%">&nbsp;</td>
+</tr>
+</table>
+
+## 8. 调试中遇到的问题
 
 1. **组件与 IDF 5.1 不兼容**：`usb_host_uvc` 新版用了 IDF 5.2 的宏；`esp-dl` 清单写死 5.0。按上节方式固定版本并打补丁后解决。
 2. **摄像头枚举成功但收不到帧**：启动后 2.5 s 内无首帧就 stop/start 重试，第一次重试即恢复。
@@ -108,7 +131,7 @@ F,23,0.25,0.361,0.435,0.172,0.246,40,72.0,0
 6. **舵机任务不响应**：舵机任务与人脸检测都在 core 1，低优先级任务被饿死；移到 core 0 后正常。
 7. **阈值调整**：0.25 时漏检偏多；降到 0.12 检出明显增加但出现把身体当脸的大框。最终用 0.15 + 大框过滤。
 
-## 8. 限制与后续
+## 9. 限制与后续
 
 - 端到端 3–4 fps，适合窗帘这种慢速执行机构。
 - 背光或侧脸时仍可能漏检；状态在 `F`/`N` 之间切换时目标保持、舵机平滑跟随。
