@@ -39,22 +39,22 @@ N,<target>,<angle>
 
 **电脑查看器：** `python tools/cam_viewer.py COM13`，窗口显示 640×480 画面、绿色人脸框、target 和舵机角度；按 `0`–`4` 可手动把 target 设为 0/25/50/75/100% 来测试舵机行程。
 
-![查看器截图](images/viewer_latest.png)
+![查看器截图](../images/viewer_latest.png)
 
 ## 4. 目录结构
 
 ```
-firmware/                 ESP-IDF 工程（不含第三方组件）
+../firmware/              ESP-IDF 工程（不含第三方组件）
   CMakeLists.txt
   partitions.csv
   sdkconfig.defaults
   main/
     CMakeLists.txt
-    face_track.cpp        主程序
+    face_track.cpp        主程序（含启动自检）
     test_face.h           启动自检用的参考人脸（320×240）
-tools/
+../tools/
   cam_viewer.py           电脑端串口查看器
-images/
+../images/
   viewer_latest.png       查看器运行截图
 ```
 
