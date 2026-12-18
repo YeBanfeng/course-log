@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>吴昊东 · 从代码到实物：造你所想 · 课程日志</title>
+<style>
+:root{--ink:#1b2a2f;--muted:#5f6f75;--accent:#0f766e;--bg:#f4f7f6;--card:#ffffff;--line:#dfe9e6}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);line-height:1.78;
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:980px;margin:0 auto;padding:0 24px}
+.hero{background:linear-gradient(135deg,#0b3b3a 0%,#0f766e 58%,#12897f 100%);color:#fff;padding:58px 0 46px}
+.hero .eyebrow{font-size:12px;letter-spacing:.18em;opacity:.78;text-transform:uppercase}
+.hero h1{font-size:clamp(28px,4.4vw,44px);line-height:1.2;margin:.28em 0 .18em;font-weight:800}
+.hero p{margin:.2em 0;opacity:.92}
+.hero .meta{font-size:15px;letter-spacing:.04em}
+nav.toc{position:sticky;top:0;z-index:20;background:rgba(255,255,255,.94);
+  backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+nav.toc .wrap{display:flex;gap:6px;overflow-x:auto;padding:10px 24px;scrollbar-width:none}
+nav.toc .wrap::-webkit-scrollbar{display:none}
+nav.toc a{white-space:nowrap;padding:6px 12px;border-radius:999px;color:#0b4f4a;
+  text-decoration:none;font-size:13px}
+nav.toc a:hover{background:#e4f3f0}
+main{padding-top:28px;padding-bottom:56px}
+.content h2{margin:2.2em 0 .7em;font-size:26px;line-height:1.35;padding-bottom:.28em;
+  border-bottom:2px solid #d7eae6}
+.content h3{margin-top:1.4em;font-size:19px}
+.content p{margin:.8em 0}
+.content a{color:var(--accent)}
+.content blockquote{margin:1.1em 0;padding:12px 18px;background:#e8f4f2;border-left:4px solid var(--accent);
+  border-radius:6px;color:#284348}
+.content ul,.content ol{padding-left:1.4em}
+.content li{margin:.28em 0}
+.content code{background:#eef2f1;padding:2px 6px;border-radius:4px;font-size:.92em}
+.content pre{background:#12262a;color:#e8f5f2;padding:16px 18px;border-radius:10px;overflow:auto}
+.content pre code{background:transparent;padding:0;color:inherit}
+.content table{width:100%;border-collapse:collapse;margin:1em 0;background:var(--card)}
+.content th,.content td{border:1px solid var(--line);padding:9px 12px;text-align:left;vertical-align:top}
+.content th{background:#edf6f4}
+.content td img{display:block;border-radius:8px;margin:0 auto}
+.content sub{color:var(--muted)}
+.content img{max-width:100%;height:auto}
+.content hr{border:0;border-top:1px solid var(--line);margin:2.4em 0}
+footer{background:#0b3b3a;color:#cfe6e1;padding:28px 0;font-size:14px}
+footer a{color:#fff}
+@media (max-width:640px){.wrap{padding:0 16px}.content h2{font-size:22px}}
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="wrap">
+    <div class="eyebrow">COM2026 · HTMLLog</div>
+    <h1>从代码到实物：造你所想</h1>
+    <p class="meta">吴昊东 · 2025112507 · 计算机学院</p>
+    <p>把代码变成拿在手里的东西——从 Git、3D 打印、焊接、单片机，到一台能跟着人脸移动的智能窗帘。</p>
+  </div>
+</header>
+<nav class="toc"><div class="wrap"><a href="#sec-0">写在前面</a>
+<a href="#sec-1">第 1 周 · 创客与 Git</a>
+<a href="#sec-2">第 2 周 · 3D 设计</a>
+<a href="#sec-3">第 3 周 · 3D 打印</a>
+<a href="#sec-4">第 4 周 · 电子焊接</a>
+<a href="#sec-5">第 5–6 周 · 嵌入式计算</a>
+<a href="#sec-6">第 7–8 周 · 中期创客项目：人脸跟随智能窗帘</a>
+<a href="#sec-7">第 9 周 · PCB 设计</a>
+<a href="#sec-8">第 10 周 · 激光切割</a>
+<a href="#sec-9">第 11 周 · 设计思维</a>
+<a href="#sec-10">第 12–13 周 · 期末创新项目（待补充）</a>
+<a href="#sec-11">结语</a></div></nav>
+<main class="wrap content">
+<hr />
+<h2 id="sec-0">写在前面</h2>
+<p>选这门课，最初是被"造物"两个字吸引。写了很多年代码，程序大多只在屏幕上运行；我想知道，代码离开屏幕之后能变成什么——一块能亮的灯、一只会转的舵机、一个可以拿在手里的盒子，最后是一件真正"能用"的小设备。</p>
+<p>这个学期，我从 Git 仓库开始，依次做了三维建模、3D 打印、电子焊接、单片机实验、PCB 设计和激光切割，中间隔着一小段设计思维课，最后把学过的东西拼成了一个人脸跟随的智能窗帘。回头看，这门课真正教我的不是某一个软件或某一块开发板，而是一套把想法变成实物的流程：先明确需求，再画图、打样、接线、写程序、测试，然后回到需求继续改。</p>
+<p><strong>学期目标：</strong> 独立完成一件能感知人、并对人作出反应的设备——最终落点是"能跟着人脸位置移动的窗帘"。</p>
+<h2 id="sec-1">第 1 周 · 创客与 Git</h2>
+<p><strong>日期：</strong> 第 1 周<br />
+<strong>要点：</strong> 什么是创客；用 Git 管理课程里的代码与文档；仓库初始化、提交、分支与推送。</p>
+<p>课上先讨论了"创客"这个词：它不特指某种职业，更像一种做事方式——发现问题，动手做出一个原型，再不断改进。对我来说，这正好补上了课堂上较少涉及的那一段：从"会写代码"到"做出东西"。</p>
+<p>实践部分从头搭了自己的仓库。用 <code>git init</code> 初始化、<code>git add</code> 暂存、<code>git commit</code> 提交、<code>git push</code> 推到远端；后来的每一周内容都按周放进仓库，提交信息尽量写清楚这次改了什么。还试了分支：新建分支修改内容，再合并回主分支，第一次真正理解了"分支是平行的时间线"这句话。</p>
+<p><strong>遇到的问题与解决：</strong></p>
+<ul>
+<li>中文目录名在 <code>git status</code> 里显示成 <code>\357\274\210...</code> 这样的转义字符串。查资料后执行了 <code>git config --global core.quotepath false</code>，中文路径就正常显示了。</li>
+<li>仓库里放了演示视频之后，推送明显变慢，仓库体积也涨得很快。后来约定：仓库只提交代码、Markdown 和少量必需的截图，视频等大文件单独存放。</li>
+<li>第一次 <code>git push</code> 被要求验证身份。配置好凭据管理之后，后面推送就顺畅了。</li>
+</ul>
+<p><strong>心得：</strong> Git 的价值不只是"备份代码"，更重要的是可追溯：哪一周加了什么文件、哪次改坏了哪里，都能从提交记录里翻出来。另外，早一点养成"小步提交、写清楚说明"的习惯，后面做项目时回退和对比会轻松很多。</p>
+<hr />
+<h2 id="sec-2">第 2 周 · 3D 设计</h2>
+<p><strong>日期：</strong> 第 2 周<br />
+<strong>要点：</strong> SolidWorks 基础建模；草图、拉伸、抽壳、切除；用尺寸约束驱动模型。</p>
+<p>这周的任务是用 SolidWorks 设计一个盒子类的外壳。我的思路是按最终成品的装配关系来定尺寸：先画底面草图并标注长宽，拉伸成实体；再按内部器件的高度做抽壳，留出内腔；最后在侧壁开孔，作为按键和出线口。整个模型都从草图尺寸出发，尽量不写死某一处的坐标。</p>
+<p><strong>遇到的问题与解决：</strong></p>
+<ul>
+<li>一开始直接按固定尺寸建模，后来改动内腔高度时，侧面的开孔位置跟着错位，草图出现红色过约束。解决办法是把关键尺寸提取成参数，让开孔位置引用这些尺寸，再重新检查约束关系。</li>
+<li>抽壳之后才发现壁厚太薄，打印出来容易变形。比较了几种壁厚和圆角方案，最后加厚了侧壁并给转角加了小圆角。</li>
+<li>装配间隙考虑不足：盒子内腔按器件尺寸"刚刚好"设计，实际打印后装不进去。后来给内腔留了约 0.5 mm 的余量。</li>
+</ul>
+<p><strong>心得：</strong> 参数化建模的重点不是外形画得像，而是把尺寸之间的关系理顺：哪些尺寸应该联动、哪些应该独立。前期多花一点时间建立正确的约束，后面改尺寸时就能整体更新，而不是一个个去修草图。</p>
+<hr />
+<h2 id="sec-3">第 3 周 · 3D 打印</h2>
+<p><strong>日期：</strong> 第 3 周<br />
+<strong>要点：</strong> 切片与打印参数；层高、填充率、壁厚和温度对成品的影响；支撑的去除与后处理。</p>
+<p>把上周的模型导入切片软件，调整层高、填充率和支撑，导出后通过 Bambu Handy 在手机上直接发起打印。第一次看到自己的模型一层一层长出来，比在屏幕里看效果图直观得多。</p>
+<p><strong>遇到的问题与解决：</strong></p>
+<ul>
+<li>模型底部和悬空部分需要支撑，打完以后支撑和模型粘得很紧，直接掰会留下毛刺。后来用斜口钳剪掉大块支撑，再用砂纸打磨接触面。</li>
+<li>第一次打印的孔位偏小，螺钉拧不进去。用钻头轻轻扩孔，先试装再正式装配。</li>
+<li>打印件的尺寸和设计值有偏差。对装配尺寸要求高的地方，先打印小样测量，再回头调整模型里的余量。</li>
+</ul>
+<p><strong>心得：</strong> 3D 打印的操作成本不高，难的是前期选型和后期装配。图纸上的 0.2 mm 和实际打印出来的 0.2 mm 不是一回事，层高、收缩和支撑都会影响最终尺寸。后来做结构件时，我会先留出公差，再考虑外观。</p>
+<hr />
+<h2 id="sec-4">第 4 周 · 电子焊接</h2>
+<p><strong>日期：</strong> 第 4 周<br />
+<strong>要点：</strong> 电烙铁的安全使用；焊锡与助焊剂；直插元件的焊接练习。</p>
+<p>第一次拿电烙铁，先练的是"预热—上锡—再撤锡"的顺序。焊接小练习板上的直插电阻、排针和按键排母，看起来简单，实际手上很容易抖：焊锡给多了就连成一片，给少了又只有一个小球挂在引脚上。</p>
+<p><strong>遇到的问题与解决：</strong></p>
+<ul>
+<li>出现虚焊：焊点表面发暗、呈小球状，看着焊上了，实际没有导通。补加一点助焊剂，让烙铁同时接触焊盘和引脚，等焊盘充分受热后再送锡，焊点才变成亮亮的锥形。</li>
+<li>两块相邻焊盘桥连。用吸锡带吸掉多余的锡，再重新拖焊分开。</li>
+<li>有几个焊盘加热时间太长，颜色发黑、铜皮翘起。后来把烙铁温度调低一点，控制在 2–3 秒内完成一个焊点。</li>
+</ul>
+<p><strong>心得：</strong> 判断焊接质量不能只看"像不像"，更要看连接是否可靠：拿万用表量通断，用手轻拉确认不松动。温度太高、时间太长会伤焊盘，时间太短又会冷焊——这中间的度，只能靠多练才能找到。</p>
+<hr />
+<h2 id="sec-5">第 5–6 周 · 嵌入式计算</h2>
+<p><strong>日期：</strong> 第 5–6 周<br />
+<strong>要点：</strong> ESP32 最小系统与外设；GPIO 输入输出；PWM；ADC 采样；WiFi 通信；舵机控制。</p>
+<p>这两周用 ESP32 做了九个循序渐进的实验：</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: center;">实验</th>
+<th style="text-align: left;">内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: center;">01</td>
+<td style="text-align: left;">串口通信，打印 Hello World</td>
+</tr>
+<tr>
+<td style="text-align: center;">02</td>
+<td style="text-align: left;">数字输出，GPIO 控制 LED 闪烁</td>
+</tr>
+<tr>
+<td style="text-align: center;">03</td>
+<td style="text-align: left;">数字输入，按键读取</td>
+</tr>
+<tr>
+<td style="text-align: center;">04</td>
+<td style="text-align: left;">模拟输出，PWM 呼吸灯</td>
+</tr>
+<tr>
+<td style="text-align: center;">05</td>
+<td style="text-align: left;">模拟输入，ADC 读取电位器/光敏电阻</td>
+</tr>
+<tr>
+<td style="text-align: center;">06</td>
+<td style="text-align: left;">WiFi 通信，搭建简单的 Web Server</td>
+</tr>
+<tr>
+<td style="text-align: center;">07</td>
+<td style="text-align: left;">舵机控制</td>
+</tr>
+<tr>
+<td style="text-align: center;">08</td>
+<td style="text-align: left;">WiFi 远程控制舵机</td>
+</tr>
+<tr>
+<td style="text-align: center;">09</td>
+<td style="text-align: left;">综合实验，传感器输入 + 输出执行</td>
+</tr>
+</tbody>
+</table>
+<p><strong>遇到的问题与解决：</strong></p>
+<ul>
+<li>串口监视器一打开全是乱码。核对后发现代码里写的是 <code>Serial.begin(115200)</code>，监视器却还停在 9600，统一之后正常。</li>
+<li>上传程序时一直卡在 <code>Connecting...</code>。按住开发板的 BOOT 键再上传，等开始写入后松开；也检查了 USB 线是否支持数据传输。</li>
+<li>工程放在中文路径下时编译报错，换到纯英文路径后解决。</li>
+<li>ADC 读数在小范围内来回跳。改成连续采样多次取平均，并加了简单的滤波。</li>
+<li>舵机一转动，串口就偶尔重启。后来把舵机电源和主控电源分开、共地，并在电源两端并了电容，问题缓解了很多。</li>
+</ul>
+<p><strong>心得：</strong> 九个实验从点灯到 WiFi 远程控制，看起来跨度很大，但本质上是同一套方法：先单独验证外设，再把它们组合起来。每加一个模块就通过串口打印确认状态，比一口气写完再排错效率高得多。这套"分模块验证"的习惯，后来在期末项目里派上了大用场。</p>
+<hr />
+<h2 id="sec-6">第 7–8 周 · 中期创客项目：人脸跟随智能窗帘</h2>
+<p><strong>日期：</strong> 第 7–8 周<br />
+<strong>要点：</strong> ESP32-S3 + USB 摄像头 + 端侧人脸检测 + 舵机；把"人在画面中的位置"变成窗帘的目标位置。</p>
+<p><strong>项目目标：</strong> 让窗帘"看见"人。摄像头实时采集画面，检测到人脸后，根据人脸在画面中的左右位置，控制窗帘移动到相应的位置；人往左走，窗帘往左移，人往右走，窗帘往右移。</p>
+<p><strong>硬件方案：</strong></p>
+<ul>
+<li>主控：ESP32-S3 DevKit（8 MB OPI PSRAM，16 MB Flash）</li>
+<li>摄像头：USB UVC 摄像头，输出 640×480 MJPEG，25 fps</li>
+<li>执行机构：SG90 舵机，信号线接 GPIO4，50 Hz PWM（0.5–2.5 ms），0–100% 对应 0–180°</li>
+<li>串口：CH340，COM13，921600 波特率</li>
+<li>供电：目前舵机从开发板 5 V 取电并共地</li>
+</ul>
+<p><strong>软件链路：</strong></p>
+<ol>
+<li>ESP-IDF v5.1.2 环境下使用 UVC Host 驱动接收 MJPEG 帧；</li>
+<li>用 esp_new_jpeg 解码，降到 320×240 的 RGB888 图像；</li>
+<li>用 esp-dl 2.0 的 <code>HumanFaceDetectMSR01</code> 做端侧人脸检测；</li>
+<li>取最可信的人脸框，计算框中心并归一化到 0–1；</li>
+<li>把横向中心映射为窗帘目标位置 0–100，做 EMA 平滑后一方面驱动舵机（2°/20 ms 斜坡），一方面通过 UART 发状态包；</li>
+<li>电脑端运行 <code>cam_viewer.py</code>，通过 921600 串口接收 JPEG 帧和状态包，实时显示画面、人脸框、target 和舵机角度。</li>
+</ol>
+<p><strong>电脑端显示：</strong></p>
+<p><img alt="查看器截图" src="images/viewer_latest.png" /></p>
+<p><strong>调试过程与遇到的问题：</strong></p>
+<ul>
+<li><strong>组件与 IDF 版本对不上。</strong> 最新版的 <code>usb_host_uvc</code> 用了 IDF 5.2 才有的宏，在 5.1.2 上编译不过。把组件固定在 2.1.0，并在本地把相关宏替换为等价写法；esp-dl 2.0 的组件清单写死了 <code>idf: 5.0.*</code>，改成 <code>&gt;=5.0</code> 并重写 CMake 后，预编译库可以直接使用。</li>
+<li><strong>摄像头能枚举，但一帧都收不到。</strong> 描述符、格式协商、<code>stream_start</code> 全部成功，串口却一直打印 "no frame"。加了重试：启动后 2.5 秒内没有首帧就 stop，再重新 start。实测每次第一次重试就能恢复。</li>
+<li><strong>模型"很快"但永远没有结果。</strong> 检测参数 <code>resize_scale=0.2</code> 会把 320×240 再缩成 64×48，模型直接返回空结果，耗时只有 5 ms。改成 1.0 后，耗时约 180 ms，框的位置和参考图一致。</li>
+<li><strong>PSRAM 分配失败导致重启。</strong> 帧缓冲按默认的 <code>dwMaxVideoFrameSize</code> 分配要 614 KB × 3，加上推理临时张量后内存碎片化，分配失败。显式设为 96 KB 后稳定下来。</li>
+<li><strong>摄像头是手拿的，方向每次都不一样。</strong> 检测器对旋转 90° 的人脸不敏感。做了启动自动校准：依次尝试四个方向，谁先检测到人脸就锁定谁；连续几秒检测不到再重新校准。</li>
+<li><strong>串口驱动没装。</strong> 直接调用 <code>uart_write_bytes</code> 会报 <code>uart driver error</code>。在 <code>app_main</code> 中安装 UART0 驱动并切到 921600 后，JPEG 和状态包才能正常发出。</li>
+<li><strong>RGB 缓冲挤占内部 RAM。</strong> 230 KB 的解码图被分配到内部 RAM 后，UVC 的传输缓冲区申请失败并触发断言。把它固定放到 PSRAM 后解决。</li>
+<li><strong>舵机不响应。</strong> 舵机任务和检测任务都在 core 1，检测任务优先级更高，舵机任务一直被饿死。把舵机任务移到 core 0 后恢复正常。</li>
+<li><strong>阈值与误检。</strong> 阈值 0.25 时漏检偏多；降到 0.12 检出明显增多，但会把人的身体也当成脸（大框），导致窗帘位置乱跳。最终用 0.15 并过滤宽度 &gt; 46%、高度 &gt; 56% 或面积 &gt; 16% 的框。</li>
+</ul>
+<p><strong>最终效果：</strong> 640×480 MJPEG 输入下，单帧解码约 50 ms，推理约 190–250 ms，端到端约 3–4 fps；人脸框和窗帘目标位置通过串口稳定输出，电脑查看器实时显示；舵机随 target 平滑转动。手动测试 target 0/25/50/75/100% 对应 0/45/90/135/180°，实测 90°→151°→90° 正常。</p>
+<p><strong>尚未完成 / 下一步：</strong> 把窗帘的机械结构接上——标定 0–100% 与窗帘实际行程的对应关系，增加限位保护和断电回中；另外还要测试多人场景和长时间运行稳定性。</p>
+<p><strong>心得：</strong> 这个项目让我第一次完整走了一遍"传感器—处理—执行"的链路。最深的体会是：参数的含义必须靠实验确认，文档里的一个数字可能完全不是你以为的意思；而系统跑不起来时，问题往往不在算法本身，而在内存、时序和初始化这些"边缘"的地方。把一个模块单独验证通过，再逐段接起来，是这学期最有效的方法。</p>
+<p><strong>制作过程照片（个人独立完成）：</strong></p>
+<table>
+<tr>
+<td width="50%"><img src="midterm-01.jpg" width="100%"><br><sub>在电脑前连接电路、检查接线并调试</sub></td>
+<td width="50%"><img src="midterm-02.jpg" width="100%"><br><sub>手持 3D 打印结构件与蓝色导轨，检查装配</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="midterm-03.jpg" width="100%"><br><sub>正面展示组装中的窗帘机构</sub></td>
+<td width="50%"><img src="midterm-04.jpg" width="100%"><br><sub>俯视装配：紫色外壳、蓝色滑轨与连接件</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="midterm-05.jpg" width="100%"><br><sub>对照三维模型与桌上的零件</sub></td>
+<td width="50%"><img src="midterm-06.jpg" width="100%"><br><sub>使用 Bambu Lab A1 打印蓝色结构件</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="midterm-07.jpg" width="100%"><br><sub>在电脑上查看/修改机构三维装配模型</sub></td>
+<td width="50%">&nbsp;</td>
+</tr>
+</table>
+
+<p>项目源码与说明见 <a href="midterm-project/README.md"><code>midterm-project/</code></a>。</p>
+<hr />
+<h2 id="sec-7">第 9 周 · PCB 设计</h2>
+<p><strong>日期：</strong> 第 9 周<br />
+<strong>要点：</strong> 嘉立创 EDA；原理图绘制；封装核对；PCB 布局布线；DRC 检查与打样流程。</p>
+<p>这周从"能焊"往前走了一步：自己画一块板。先用嘉立创 EDA 画原理图，确认电源、地、信号和接口的连接关系，再转到 PCB 里布局布线。</p>
+<p><strong>遇到的问题与解决：</strong></p>
+<ul>
+<li>原理图转到 PCB 后发现个别器件封装选错，焊盘间距和实物对不上。返回原理图逐个核对器件型号和封装，再重新导入。</li>
+<li>DRC 检查报出一大堆线宽、间距告警。一开始逐条改，改到后面越改越乱；后来先设定好线宽、间距和过孔规则，再重新布线，效率高很多。</li>
+<li>布局的时候把元件随便放在板子中间，走线绕来绕去。后面先按功能分区摆好元件，再开始布线，交叉明显减少。</li>
+</ul>
+<p><strong>心得：</strong> PCB 设计的大部分工作量不在"画线"，而在前面的封装核对和规则设定。规则定好以后，布线就是水到渠成的事；布局阶段多花时间，后面能少返工很多次。</p>
+<hr />
+<h2 id="sec-8">第 10 周 · 激光切割</h2>
+<p><strong>日期：</strong> 第 10 周<br />
+<strong>要点：</strong> 矢量图绘制；激光功率、速度、焦距与材料的关系；安全操作规范。</p>
+<p>激光切割这周主要练的是"试切"。不同的板材、不同的厚度，需要不同的功率和速度；同一份图纸，参数没调好，切出来不是切不透，就是边缘焦黑。</p>
+<p><strong>遇到的问题与解决：</strong></p>
+<ul>
+<li>切件边缘没有完全切透，取下来就断。重新对焦，让焦点落在材料表面，再适当降低速度。</li>
+<li>切缝边缘发黄发黑。降低功率、提高速度，减少同一位置的受热时间。</li>
+<li>实际切出来的尺寸和图纸有偏差。先切一个小样量一下，再按偏差修正图纸的缩放。</li>
+</ul>
+<p><strong>心得：</strong> 激光切割的参数没有"标准答案"，换材料、换厚度都要重新试切。安全方面也记住了：机器运行时人不离岗，不加工含 PVC 的材料，烟雾和明火要随时注意。</p>
+<hr />
+<h2 id="sec-9">第 11 周 · 设计思维</h2>
+<p><strong>日期：</strong> 第 11 周<br />
+<strong>要点：</strong> 设计思维的五步法——共情、定义、构思、原型、测试；从使用场景出发做减法。</p>
+<p>这周没有直接对着开发板，而是先想"给谁用、在什么场景用、要解决什么问题"。我们按五步法对期末项目做了一轮预演：先列出使用者的真实场景和痛点，再定义核心问题，然后发散出多个方案，挑一个画出纸面原型，最后用最简单的电路去验证关键动作。</p>
+<p><strong>遇到的问题与解决：</strong></p>
+<ul>
+<li>一开始功能想得太多，既想感应、又想联网、还想加显示，按照课程剩下的时间根本做不完。后来把事情按"必须有 / 最好有 / 暂时不做"排序，先做最小可用版本。</li>
+<li>纸面上看起来顺手的交互，放到实际场景里不一定成立。于是先用最少的元件验证"关键动作能不能被稳定识别"，确认可行再往下展开。</li>
+<li>自认为合理的操作方式，自己用了几次都觉得别扭。后来把交互步骤从五六步精简到两三步。</li>
+</ul>
+<p><strong>心得：</strong> 设计思维最大的收获，是把出发点从"技术上能不能实现"换成"场景里到底需不需要"。五步法也不是一条直线：测试阶段发现的问题，常常要退回构思甚至定义阶段重新来。做减法有时候比做加法更重要。</p>
+<hr />
+<h2 id="sec-10">第 12–13 周 · 期末创新项目（待补充）</h2>
+<p><strong>日期：</strong> 第 12–13 周<br />
+<strong>要点：</strong> 待补充。</p>
+<blockquote>
+<p><strong>这部分留待后续完成。</strong></p>
+</blockquote>
+<ul>
+<li>项目名称：</li>
+<li>需求与方案：</li>
+<li>硬件清单与接线：</li>
+<li>代码与调试过程：</li>
+<li>问题记录：</li>
+<li>成果与反思：</li>
+</ul>
+<hr />
+<h2 id="sec-11">结语</h2>
+<p>这一学期从 Git 仓库开始，到中期完成能跑起来的智能窗帘。回头看，真正留下来的不是某一个模型的参数，而是一套做事顺序：先把需求想清楚，再动手做；先让一个模块跑通，再拼整个系统；出了问题先定位，再修改。接下来会把窗帘的机械部分和期末项目继续做完。</p>
+</main>
+<footer>
+  <div class="wrap">吴昊东 · 从代码到实物：造你所想 · <a href="https://github.com/YeBanfeng/course-log">GitHub 仓库</a></div>
+</footer>
+</body>
+</html>
