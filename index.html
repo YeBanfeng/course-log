@@ -208,6 +208,25 @@ footer a{color:#fff}
 </ol>
 <p><strong>电脑端显示：</strong></p>
 <p><img alt="查看器截图" src="images/viewer_latest.png" /></p>
+<p><strong>团队分工：</strong></p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">成员</th>
+<th style="text-align: left;">分工</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">吴昊东</td>
+<td style="text-align: left;">方案设计、硬件接线、调试、程序设计</td>
+</tr>
+<tr>
+<td style="text-align: left;">李顺凯</td>
+<td style="text-align: left;">三维建模、3D 打印</td>
+</tr>
+</tbody>
+</table>
 <p><strong>调试过程与遇到的问题：</strong></p>
 <ul>
 <li><strong>组件与 IDF 版本对不上。</strong> 最新版的 <code>usb_host_uvc</code> 用了 IDF 5.2 才有的宏，在 5.1.2 上编译不过。把组件固定在 2.1.0，并在本地把相关宏替换为等价写法；esp-dl 2.0 的组件清单写死了 <code>idf: 5.0.*</code>，改成 <code>&gt;=5.0</code> 并重写 CMake 后，预编译库可以直接使用。</li>
@@ -223,7 +242,8 @@ footer a{color:#fff}
 <p><strong>最终效果：</strong> 640×480 MJPEG 输入下，单帧解码约 50 ms，推理约 190–250 ms，端到端约 3–4 fps；人脸框和窗帘目标位置通过串口稳定输出，电脑查看器实时显示；舵机随 target 平滑转动。手动测试 target 0/25/50/75/100% 对应 0/45/90/135/180°，实测 90°→151°→90° 正常。</p>
 <p><strong>尚未完成 / 下一步：</strong> 把窗帘的机械结构接上——标定 0–100% 与窗帘实际行程的对应关系，增加限位保护和断电回中；另外还要测试多人场景和长时间运行稳定性。</p>
 <p><strong>心得：</strong> 这个项目让我第一次完整走了一遍"传感器—处理—执行"的链路。最深的体会是：参数的含义必须靠实验确认，文档里的一个数字可能完全不是你以为的意思；而系统跑不起来时，问题往往不在算法本身，而在内存、时序和初始化这些"边缘"的地方。把一个模块单独验证通过，再逐段接起来，是这学期最有效的方法。</p>
-<p><strong>制作过程照片（个人独立完成）：</strong></p>
+<p><strong>制作过程照片（团队合作）：</strong></p>
+<p>吴昊东负责接线、装配与联调，李顺凯负责建模与 3D 打印；以下照片记录了两人合作制作的过程。</p>
 <table>
 <tr>
 <td width="50%"><img src="images/midterm-01.jpg" width="100%"><br><sub>在电脑前连接电路、检查接线并调试</sub></td>
