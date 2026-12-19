@@ -124,7 +124,7 @@ F,23,0.25,0.361,0.435,0.172,0.246,40,72.0,0
 </tr>
 <tr>
 <td width="50%"><img src="../images/midterm-07.jpg" width="100%"><br><sub>在电脑上查看/修改机构三维装配模型</sub></td>
-<td width="50%">&nbsp;</td>
+<td width="50%"><img src="../images/midterm-08.jpg" width="100%"><br><sub>在西南交通大学犀浦校区 X9350 调试窗帘机构（团队合影）</sub></td>
 </tr>
 </table>
 

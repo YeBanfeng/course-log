@@ -67,7 +67,7 @@ footer a{color:#fff}
 <a href="#sec-7">第 9 周 · PCB 设计</a>
 <a href="#sec-8">第 10 周 · 激光切割</a>
 <a href="#sec-9">第 11 周 · 设计思维</a>
-<a href="#sec-10">第 12–13 周 · 期末创新项目（待补充）</a>
+<a href="#sec-10">第 12–13 周 · 期末创新项目：云村小站</a>
 <a href="#sec-11">结语</a></div></nav>
 <main class="wrap content">
 <p><strong>在线日志（HTMLLog）：</strong> <a href="https://yebanfeng.github.io/course-log/">https://yebanfeng.github.io/course-log/</a></p>
@@ -259,7 +259,7 @@ footer a{color:#fff}
 </tr>
 <tr>
 <td width="50%"><img src="images/midterm-07.jpg" width="100%"><br><sub>在电脑上查看/修改机构三维装配模型</sub></td>
-<td width="50%">&nbsp;</td>
+<td width="50%"><img src="images/midterm-08.jpg" width="100%"><br><sub>在西南交通大学犀浦校区 X9350 调试窗帘机构（团队合影）</sub></td>
 </tr>
 </table>
 
@@ -301,23 +301,45 @@ footer a{color:#fff}
 </ul>
 <p><strong>心得：</strong> 设计思维最大的收获，是把出发点从"技术上能不能实现"换成"场景里到底需不需要"。五步法也不是一条直线：测试阶段发现的问题，常常要退回构思甚至定义阶段重新来。做减法有时候比做加法更重要。</p>
 <hr />
-<h2 id="sec-10">第 12–13 周 · 期末创新项目（待补充）</h2>
+<h2 id="sec-10">第 12–13 周 · 期末创新项目：云村小站</h2>
 <p><strong>日期：</strong> 第 12–13 周<br />
-<strong>要点：</strong> 待补充。</p>
-<blockquote>
-<p><strong>这部分留待后续完成。</strong></p>
-</blockquote>
-<ul>
-<li>项目名称：</li>
-<li>需求与方案：</li>
-<li>硬件清单与接线：</li>
-<li>代码与调试过程：</li>
-<li>问题记录：</li>
-<li>成果与反思：</li>
-</ul>
+<strong>项目名称：</strong> 云村小站（CampusCast）<br />
+<strong>要点：</strong> 一个放在桌面的校园小终端：ESP32-S3 驱动 1.8 寸 TFT，屏幕本地渲染今日课程、天气和网易云当前歌词；电脑端负责采集数据、控制页面和上传壁纸/课程表。</p>
+<h3>团队成员与分工</h3>
+<table>
+<thead>
+<tr>
+<th>成员</th>
+<th>分工</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>李顺凯</strong></td>
+<td>建模、3D 打印</td>
+</tr>
+<tr>
+<td><strong>吴昊东</strong></td>
+<td>代码编写</td>
+</tr>
+<tr>
+<td><strong>李秋瑛琦</strong></td>
+<td>代码编写</td>
+</tr>
+<tr>
+<td><strong>李若水</strong></td>
+<td>全程兼顾</td>
+</tr>
+</tbody>
+</table>
+<p>期末项目由四位同学共同完成：李顺凯负责建模和 3D 打印，吴昊东和李秋瑛琦负责代码编写，李若水负责全程辅助。项目开始后，我们先一起商量要实现哪些功能、手头有哪些硬件可用，再根据各自擅长的部分分工。建模和代码编写同步推进，外壳做好后大家再一起检查屏幕位置、装配效果和显示内容。遇到问题时，我们会先说明自己遇到的情况，再一起讨论怎么改，这几版外壳和界面都是这样一点点调整出来的。</p>
+<p><strong>实现：</strong> 屏幕端使用 ESP32-S3 + ST7735S 160×128 横屏，双页面（数据页 / 歌词氛围页）；电脑端用 Python/Flask 读取课表、Open-Meteo 真实天气和网易云歌词/封面，通过 USB 串口桥或 WiFi 把数据传给板子。项目还做了桌面端控制窗口，可实时投影、切换页面、上传壁纸和识别课程表文本。</p>
+<p><strong>问题与调整：</strong> 调试中处理了 ST7735S 的窗口偏移和边缘彩条、ESP32-S3 在 arduino-esp32 3.x 下的 SPI 初始化崩溃、串口图片帧丢失导致底部彩点、网易云 SMTC 无时间轴等问题；最后用 GREENTAB2、FSPI 适用配置、16KB 串口接收缓冲和 cloudmusic.elog 进度解析解决。</p>
+<p><strong>成果与反思：</strong> 从需求、建模、接线、代码到外壳装配，四个人分别负责自己擅长的部分，再一起检查整体效果。最有价值的经验不是某个单独模块，而是先把一个最小功能跑通，再逐步增加功能，并且每次改动都回到实物上验证。</p>
+<p>项目源码、文档和运行方式见 <a href="final-project/README.md"><code>final-project/</code></a>。</p>
 <hr />
 <h2 id="sec-11">结语</h2>
-<p>这一学期从 Git 仓库开始，到中期完成能跑起来的智能窗帘。回头看，真正留下来的不是某一个模型的参数，而是一套做事顺序：先把需求想清楚，再动手做；先让一个模块跑通，再拼整个系统；出了问题先定位，再修改。接下来会把窗帘的机械部分和期末项目继续做完。</p>
+<p>这一学期从 Git 仓库开始，到中期完成能跑起来的智能窗帘，再到期末做出放在桌面的云村小站。回头看，真正留下来的不是某一个模型的参数，而是一套做事顺序：先把需求想清楚，再动手做；先让一个模块跑通，再拼整个系统；出了问题先定位，再修改。</p>
 </main>
 <footer>
   <div class="wrap">吴昊东 · 从代码到实物：造你所想 · <a href="https://github.com/YeBanfeng/course-log">GitHub 仓库</a></div>

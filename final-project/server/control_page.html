@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>云村小站 · 控制台</title>
+<style>
+  body { font-family: -apple-system, "Microsoft YaHei", sans-serif; margin: 0; background: #f4f6fa; color: #222; }
+  main { max-width: 1100px; margin: 0 auto; padding: 20px; }
+  h1 { margin: 8px 0 4px; }
+  .muted { color: #667085; font-size: 13px; }
+  .grid { display: grid; grid-template-columns: 1fr 1.35fr; gap: 16px; margin-top: 16px; }
+  .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+  .card h2 { margin: 0 0 12px; font-size: 17px; }
+  button { border: 1px solid #c7d2fe; background: #eef2ff; color: #1e3a8a; border-radius: 7px; padding: 8px 14px; cursor: pointer; margin-right: 8px; }
+  button.primary { background: #2f6bd8; border-color: #2f6bd8; color: #fff; }
+  button.active { background: #2f6bd8; color: #fff; border-color: #2f6bd8; }
+  input[type=text], input[type=number], textarea { width: 100%; box-sizing: border-box; border: 1px solid #d0d5dd; border-radius: 6px; padding: 7px 9px; margin: 4px 0 10px; }
+  textarea { font-family: Consolas, monospace; font-size: 12px; }
+  label.field { display: block; font-size: 13px; color: #344054; margin-top: 8px; }
+  .inline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+  .hint { font-size: 12px; color: #667085; }
+  img.preview { display: block; width: 100%; max-width: 480px; margin: 0 auto 8px; border-radius: 8px; border: 1px solid #263244; background: #0e1726; image-rendering: auto; }
+  @media (max-width: 800px) { .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>云村小站 · 控制台</h1>
+  <div class="muted">电脑端投影与控制；切页、壁纸、课程表都可以在这里操作。</div>
+  <div class="grid">
+    <div>
+      <div class="card">
+        <h2>电脑端投影</h2>
+        <img id="preview" class="preview" src="/api/preview.png" alt="电脑端投影">
+        <p class="hint">按当前显示数据实时渲染；切换页面后这里也会跟着变。</p>
+      </div>
+
+      <div class="card">
+        <h2>主页面壁纸</h2>
+        <input type="file" id="wallpaperFile" accept="image/*">
+        <div class="inline" style="margin-top:8px">
+          <button id="btnWallpaper" class="primary">上传壁纸</button>
+          <button id="btnWallpaperClear">恢复天气背景</button>
+          <span id="wallpaperStatus" class="muted"></span>
+        </div>
+        <p class="hint">上传后的图片会裁成 80×64、压暗虚化，全屏铺在数据页；清除后恢复天气氛围背景。</p>
+      </div>
+
+      <div class="card">
+        <h2>切换页面</h2>
+        <button id="btnData">数据页</button>
+        <button id="btnAmbiance">歌词氛围页</button>
+        <span id="pageNow" class="muted"></span>
+        <p class="hint">页面切换后固件下一次轮询会自动生效；板载 BOOT 键也可以本地切换。</p>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <h2>课程表识别与录入</h2>
+        <p class="hint">上传文本文件，或直接粘贴课程表文本。点击“自动识别”预览结果，确认后保存为每周课表；保存时会自动关闭“手动覆盖今日日程”。</p>
+
+        <label class="field">上传课程表文件（.txt / .csv / .tsv / .md / .json）</label>
+        <input type="file" id="scheduleFile" accept=".txt,.csv,.tsv,.md,.json,text/plain,text/csv,application/json">
+
+        <label class="field">课程表文本</label>
+        <textarea id="scheduleText" rows="8" placeholder="周一 08:00-09:40 高等数学 A101&#10;周一 第3-4节 大学英语 B203&#10;周二 14:00-15:40 程序设计基础 实验楼 305"></textarea>
+
+        <div class="inline">
+          <button id="btnParseSchedule" class="primary">自动识别</button>
+          <button id="btnSaveSchedule">保存为每周课表</button>
+          <span id="scheduleStatus" class="muted"></span>
+        </div>
+
+        <label class="field">识别结果（可先修改 JSON，再保存）</label>
+        <textarea id="schedulePreview" rows="14"></textarea>
+
+        <p class="hint">支持每行一门课，也支持 CSV/制表符/表格列。课程与教室可用空格、逗号或制表符分开；例如：<br>
+        周一 08:00-09:40 高等数学 A101<br>
+        周一 第1-2节 高等数学 实验楼 305<br>
+        周一,08:00,09:40,高等数学,A101</p>
+      </div>
+    </div>
+  </div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let state = null;
+
+async function fetchJson(url, options) {
+  const r = await fetch(url, options);
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
+  return data;
+}
+
+function renderState() {
+  if (!state) return;
+  const page = state.page ? '歌词氛围页' : '数据页';
+  const preview = $('preview');
+  if (preview) preview.src = '/api/preview.png?page=' + state.page + '&t=' + Date.now();
+  $('pageNow').textContent = '当前：' + page;
+  $('btnData').classList.toggle('active', state.page === 0);
+  $('btnAmbiance').classList.toggle('active', state.page === 1);
+  if ($('wallpaperStatus')) {
+    $('wallpaperStatus').textContent = state.has_wallpaper ? '当前：自定义壁纸' : '当前：天气背景';
+  }
+}
+
+async function loadAll() {
+  try {
+    state = await fetchJson('/api/state');
+    renderState();
+  } catch (e) {}
+}
+
+async function setPage(p) {
+  try {
+    await fetchJson('/api/page', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({page: p})});
+    await loadAll();
+  } catch (e) {
+    alert('切换失败: ' + e.message);
+  }
+}
+
+async function uploadWallpaper() {
+  const fileInput = $('wallpaperFile');
+  if (!fileInput.files || !fileInput.files.length) {
+    $('wallpaperStatus').textContent = '请先选择图片';
+    return;
+  }
+  const fd = new FormData();
+  fd.append('file', fileInput.files[0]);
+  try {
+    const r = await fetch('/api/wallpaper', {method: 'POST', body: fd});
+    const j = await r.json();
+    if (!r.ok || !j.ok) throw new Error(j.error || ('HTTP ' + r.status));
+    $('wallpaperStatus').textContent = '壁纸已上传';
+    await loadAll();
+  } catch (e) {
+    $('wallpaperStatus').textContent = '上传失败: ' + e.message;
+  }
+}
+
+async function clearWallpaper() {
+  try {
+    const r = await fetch('/api/wallpaper', {method: 'DELETE'});
+    const j = await r.json();
+    if (!r.ok || !j.ok) throw new Error(j.error || ('HTTP ' + r.status));
+    $('wallpaperStatus').textContent = '已恢复天气背景';
+    await loadAll();
+  } catch (e) {
+    $('wallpaperStatus').textContent = '清除失败: ' + e.message;
+  }
+}
+
+async function scheduleFileChanged() {
+  const f = $('scheduleFile').files && $('scheduleFile').files[0];
+  if (!f) return;
+  try {
+    $('scheduleText').value = await f.text();
+    await parseSchedule();
+  } catch (e) {
+    $('scheduleStatus').textContent = '读取文件失败: ' + e.message;
+  }
+}
+
+async function parseSchedule() {
+  const text = $('scheduleText').value || '';
+  if (!text.trim()) {
+    $('scheduleStatus').textContent = '请先粘贴或上传课程表文本';
+    return;
+  }
+  $('scheduleStatus').textContent = '识别中...';
+  try {
+    const r = await fetchJson('/api/schedule/parse', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({text})
+    });
+    $('schedulePreview').value = JSON.stringify(r.schedule, null, 2);
+    let msg = '已识别 ' + r.count + ' 节课程';
+    if (r.warnings && r.warnings.length) msg += '；提示：' + r.warnings[0];
+    $('scheduleStatus').textContent = msg;
+  } catch (e) {
+    $('scheduleStatus').textContent = '识别失败: ' + e.message;
+  }
+}
+
+async function saveSchedule() {
+  let schedule;
+  try {
+    const text = $('schedulePreview').value || '';
+    if (!text.trim()) throw new Error('请先点击“自动识别”，或填写识别结果');
+    schedule = JSON.parse(text);
+    if (!schedule || typeof schedule !== 'object' || Array.isArray(schedule)) {
+      throw new Error('识别结果必须是按星期分组的 JSON 对象');
+    }
+  } catch (e) {
+    $('scheduleStatus').textContent = '保存失败: ' + e.message;
+    return;
+  }
+  $('scheduleStatus').textContent = '保存中...';
+  try {
+    const r = await fetchJson('/api/schedule', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({schedule})
+    });
+    await fetchJson('/api/control', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({schedule_override: {enabled: false, items: []}})
+    });
+    $('scheduleStatus').textContent = '已保存 ' + r.count + ' 节课程，并关闭今日手动覆盖';
+    await loadAll();
+  } catch (e) {
+    $('scheduleStatus').textContent = '保存失败: ' + e.message;
+  }
+}
+
+async function loadSchedule() {
+  try {
+    const r = await fetchJson('/api/schedule');
+    if (r && r.schedule) {
+      $('schedulePreview').value = JSON.stringify(r.schedule, null, 2);
+      let count = 0;
+      for (const k of Object.keys(r.schedule)) count += (r.schedule[k] || []).length;
+      $('scheduleStatus').textContent = '当前每周课表：' + count + ' 节';
+    }
+  } catch (e) {}
+}
+
+$('btnData').onclick = () => setPage(0);
+$('btnAmbiance').onclick = () => setPage(1);
+$('btnWallpaper').onclick = uploadWallpaper;
+$('btnWallpaperClear').onclick = clearWallpaper;
+$('btnParseSchedule').onclick = parseSchedule;
+$('btnSaveSchedule').onclick = saveSchedule;
+$('scheduleFile').onchange = scheduleFileChanged;
+loadAll();
+loadSchedule();
+setInterval(async () => {
+  try {
+    state = await fetchJson('/api/state');
+    renderState();
+  } catch (e) {}
+}, 1000);
+</script>
+</body>
+</html>

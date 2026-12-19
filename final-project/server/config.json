@@ -1,0 +1,12 @@
+{
+  "host": "0.0.0.0",
+  "port": 8787,
+  "latitude": 30.5728,
+  "longitude": 104.0668,
+  "weather_refresh_sec": 900,
+  "lyrics_offset_sec": 0.0,
+  "teaching_week": 16,
+  "schedule_file": "schedule.json",
+  "lyrics_dir": "lyrics",
+  "lyrics_cache_dir": "lyrics_cache"
+}
