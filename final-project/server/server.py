@@ -303,14 +303,25 @@ DEVICE_LINK_LOCK = threading.Lock()
 LAST_WIFI_REQUEST = 0.0
 LAST_WIFI_IP = ""
 
-AUTOSTART_NAME = "YuncunStationServices.vbs"
+AUTOSTART_NAME = "YuncunStationServices.lnk"
+AUTOSTART_VBS_NAME = "YuncunStationServices.vbs"
 
 
-def autostart_path():
+def autostart_dir():
     appdata = os.environ.get("APPDATA", "")
     if not appdata:
         return ""
-    return os.path.join(appdata, "Microsoft", "Windows", "Start Menu", "Programs", "Startup", AUTOSTART_NAME)
+    return os.path.join(appdata, "Microsoft", "Windows", "Start Menu", "Programs", "Startup")
+
+
+def autostart_path():
+    directory = autostart_dir()
+    return os.path.join(directory, AUTOSTART_NAME) if directory else ""
+
+
+def autostart_vbs_path():
+    directory = autostart_dir()
+    return os.path.join(directory, AUTOSTART_VBS_NAME) if directory else ""
 
 
 def autostart_command():
@@ -1568,26 +1579,42 @@ def api_autostart():
     if request.method == "POST":
         payload = request.get_json(silent=True) or {}
         enabled = bool(payload.get("enabled", False))
+        vbs_path = autostart_vbs_path()
         if enabled:
             exe, app = autostart_command()
             if not os.path.exists(app):
                 return jsonify({"ok": False, "error": "pc_app.py not found"}), 500
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            safe_exe = exe.replace('"', '""')
-            safe_app = app.replace('"', '""')
-            content = (
-                'Set shell = CreateObject("WScript.Shell")\r\n'
-                'shell.Run """%s"" ""%s"" --services-only", 0, False\r\n'
-                % (safe_exe, safe_app)
-            )
-            with open(path, "w", encoding="ascii", errors="replace") as f:
-                f.write(content)
-        else:
+            made_lnk = False
             try:
-                os.remove(path)
-            except OSError:
-                pass
-    return jsonify({"ok": True, "enabled": os.path.exists(path), "path": path})
+                import win32com.client
+                shell = win32com.client.Dispatch("WScript.Shell")
+                shortcut = shell.CreateShortCut(path)
+                shortcut.TargetPath = exe
+                shortcut.Arguments = '"%s" --services-only' % app
+                shortcut.WorkingDirectory = os.path.dirname(app)
+                shortcut.WindowStyle = 7
+                shortcut.Save()
+                made_lnk = True
+            except Exception:
+                made_lnk = False
+            if not made_lnk:
+                safe_exe = exe.replace('"', '""')
+                safe_app = app.replace('"', '""')
+                content = (
+                    'Set shell = CreateObject("WScript.Shell")\r\n'
+                    'shell.Run """%s"" ""%s"" --services-only", 0, False\r\n'
+                    % (safe_exe, safe_app)
+                )
+                with open(vbs_path, "w", encoding="ascii", errors="replace") as f:
+                    f.write(content)
+        else:
+            for item in (path, vbs_path):
+                try:
+                    os.remove(item)
+                except OSError:
+                    pass
+    return jsonify({"ok": True, "enabled": os.path.exists(path) or os.path.exists(vbs_path), "path": path})
 
 
 @app.route("/api/appearance", methods=["GET", "POST"])
