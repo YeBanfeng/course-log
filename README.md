@@ -285,7 +285,19 @@
 
 **实现：** 屏幕端使用 ESP32-S3 + ST7735S 160×128 横屏，双页面（数据页 / 歌词氛围页）；电脑端用 Python/Flask 读取课表、Open-Meteo 真实天气和网易云歌词/封面，通过 USB 串口桥或 WiFi 把数据传给板子。项目还做了桌面端控制窗口，可实时投影、切换页面、上传壁纸和识别课程表文本。
 
-**问题与调整：** 调试中处理了 ST7735S 的窗口偏移和边缘彩条、ESP32-S3 在 arduino-esp32 3.x 下的 SPI 初始化崩溃、串口图片帧丢失导致底部彩点、网易云 SMTC 无时间轴等问题；最后用 GREENTAB2、FSPI 适用配置、16KB 串口接收缓冲和 cloudmusic.elog 进度解析解决。
+### 成果展示（2026-12-20）
+
+<p><img src="final-project/images/final-demo-01-overview.jpg" width="100%" alt="电脑端控制台与桌面终端联调"></p>
+<p><sub>整机联调：电脑端控制台实时投影，桌面终端同步显示歌词氛围页</sub></p>
+
+<table>
+<tr>
+<td width="50%"><img src="final-project/images/final-demo-02-data.jpg" width="100%" alt="主页面实机"><br><sub>主页面实机：课程、天气与当前歌词</sub></td>
+<td width="50%"><img src="final-project/images/final-demo-03-ambiance.jpg" width="100%" alt="氛围页实机"><br><sub>氛围页实机：专辑封面背景与歌词</sub></td>
+</tr>
+</table>
+
+**问题与调整：** 调试中处理了 ST7735S 的窗口偏移和边缘彩条、ESP32-S3 在 arduino-esp32 3.x 下的 SPI 初始化崩溃、串口图片帧丢失导致底部彩点、网易云 SMTC 无时间轴等问题；最后用 GREENTAB2、FSPI 适用配置、32KB 串口接收缓冲、图片帧校验重发和 cloudmusic.elog 进度解析解决。
 
 **成果与反思：** 从需求、建模、接线、代码到外壳装配，四个人分别负责自己擅长的部分，再一起检查整体效果。最有价值的经验不是某个单独模块，而是先把一个最小功能跑通，再逐步增加功能，并且每次改动都回到实物上验证。
 

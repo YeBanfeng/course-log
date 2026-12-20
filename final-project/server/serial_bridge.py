@@ -87,6 +87,12 @@ def main():
                 line = raw.decode("utf-8", "replace").strip()
                 if not line:
                     continue
+                if line in ("COVER_RETRY", "COVER_FAIL"):
+                    flags["force_cover"] = True
+                    print("cover retry requested", flush=True)
+                elif line in ("WALLPAPER_RETRY", "WALLPAPER_FAIL"):
+                    flags["force_wallpaper"] = True
+                    print("wallpaper retry requested", flush=True)
                 if line.startswith("WIFI_"):
                     try:
                         if line == "WIFI_SCAN_BEGIN":
@@ -156,7 +162,15 @@ def main():
 
                 cover_key = (state.get("lyrics") or {}).get("cover_key", "") or ""
                 cover_rev = state.get("cover_rev", 0)
-                if cover_key != last_cover_key or cover_rev != last_cover_rev or flags["force_cover"]:
+                wifi_link = state.get("link") == "wifi"
+                if wifi_link:
+                    # The board fetches images over HTTP. Sending the same 10KB
+                    # frames over USB as well can overflow the board RX buffer
+                    # and corrupt the last image rows.
+                    last_cover_key = None
+                    last_cover_rev = None
+                    last_wallpaper_rev = None
+                if not wifi_link and (cover_key != last_cover_key or cover_rev != last_cover_rev or flags["force_cover"]):
                     if cover_key:
                         try:
                             cr = HTTP.get(
@@ -165,7 +179,7 @@ def main():
                                 timeout=12,
                             )
                             if cr.status_code == 200 and len(cr.content) == 80 * 64 * 2:
-                                header = ("COVER 80 64 %d\n" % len(cr.content)).encode("ascii")
+                                header = ("COVER 80 64 %d %d\n" % (len(cr.content), sum(cr.content) & 0xFFFF)).encode("ascii")
                                 send_frame(ser, header, cr.content)
                                 print("sent cover %d bytes" % len(cr.content), flush=True)
                                 last_cover_key = cover_key
@@ -184,11 +198,11 @@ def main():
                     flags["force_cover"] = False
 
                 wallpaper_rev = state.get("wallpaper_rev")
-                if wallpaper_rev != last_wallpaper_rev or flags["force_wallpaper"]:
+                if not wifi_link and (wallpaper_rev != last_wallpaper_rev or flags["force_wallpaper"]):
                     try:
                         wr = HTTP.get(base + "/api/wallpaper.raw", timeout=12)
                         if wr.status_code == 200 and len(wr.content) == 80 * 64 * 2:
-                            header = ("WALLPAPER 80 64 %d\n" % len(wr.content)).encode("ascii")
+                            header = ("WALLPAPER 80 64 %d %d\n" % (len(wr.content), sum(wr.content) & 0xFFFF)).encode("ascii")
                             send_frame(ser, header, wr.content)
                             last_wallpaper_rev = wallpaper_rev
                             print("sent wallpaper %d bytes" % len(wr.content), flush=True)

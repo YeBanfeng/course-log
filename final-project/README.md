@@ -12,6 +12,18 @@
 的“电脑端服务 + ESP32 显示端”架构，显示部分改为适配 ST7735S，并把数据换成了
 课表、天气和歌词。
 
+## 成果展示（2026-12-20）
+
+<p><img src="images/final-demo-01-overview.jpg" width="100%" alt="电脑端控制台与桌面终端联调"></p>
+<p><sub>整机联调：电脑端控制台实时投影，桌面终端同步显示歌词氛围页</sub></p>
+
+<table>
+<tr>
+<td width="50%"><img src="images/final-demo-02-data.jpg" width="100%" alt="主页面实机"><br><sub>主页面实机：课程、天气与当前歌词</sub></td>
+<td width="50%"><img src="images/final-demo-03-ambiance.jpg" width="100%" alt="氛围页实机"><br><sub>氛围页实机：专辑封面背景与歌词</sub></td>
+</tr>
+</table>
+
 ## 当前显示
 
 ### 数据页（深色）
@@ -372,7 +384,7 @@ Global variables use 213612 bytes (65%) of dynamic memory, leaving 114068 bytes.
 ```
 
 封面和壁纸各占约 40KB 放大缓冲，合计约 80KB；桌面投影端不占用 ESP32 资源。
-固件串口 RX 缓冲区扩大到 16KB，串口桥按 2KB 分块发送图片，避免全屏图片传输时掉字节。
+固件串口 RX 缓冲区扩大到 32KB，串口桥按 2KB 分块发送图片；壁纸/封面帧带校验和，校验失败后自动重发，避免全屏图片传输时掉字节和底部彩点。
 
 ## 已知限制
 

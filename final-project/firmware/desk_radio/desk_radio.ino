@@ -211,6 +211,7 @@ static void show_page(int page)
         lv_obj_add_flag(page_data, LV_OBJ_FLAG_HIDDEN);
         lv_obj_clear_flag(page_amb, LV_OBJ_FLAG_HIDDEN);
     }
+    lv_obj_invalidate(lv_scr_act());
 }
 
 static void apply_weather_style(int code)
@@ -800,6 +801,7 @@ static void apply_cover(int w, int h, int len)
     lv_img_set_src(amb_cover, &amb_cover_dsc);
     lv_obj_invalidate(amb_cover);
     lv_obj_clear_flag(amb_cover, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_invalidate(lv_scr_act());
 }
 
 static void apply_wallpaper(int w, int h, int len)
@@ -985,6 +987,13 @@ static void process_state_line(const String &payload)
     set_online(true);
 }
 
+static unsigned int image_checksum(const uint8_t *buf, size_t len)
+{
+    unsigned int sum = 0;
+    for (size_t i = 0; i < len; i++) sum = (sum + buf[i]) & 0xFFFF;
+    return sum;
+}
+
 static void process_serial_input(void)
 {
     while (Serial.available()) {
@@ -992,7 +1001,9 @@ static void process_serial_input(void)
         if (c == '\n') {
             if (serialLine.startsWith("WALLPAPER ")) {
                 int w = 0, h = 0, len = 0;
-                if (sscanf(serialLine.c_str(), "WALLPAPER %d %d %d", &w, &h, &len) == 3) {
+                unsigned int expected = 0;
+                int matched = sscanf(serialLine.c_str(), "WALLPAPER %d %d %d %u", &w, &h, &len, &expected);
+                if (matched >= 3) {
                     if (len == 0) {
                         apply_wallpaper(0, 0, 0);
                     } else if (w == 80 && h == 64 && len == (int)sizeof(cover_in)) {
@@ -1004,7 +1015,14 @@ static void process_serial_input(void)
                             }
                             if (got < (size_t)len) delay(1);
                         }
-                        if (got == (size_t)len) apply_wallpaper(w, h, len);
+                        bool ok = got == (size_t)len;
+                        if (ok && matched == 4) ok = image_checksum(cover_in, got) == expected;
+                        if (ok) {
+                            apply_wallpaper(w, h, len);
+                            Serial.println("WALLPAPER_OK");
+                        } else {
+                            Serial.println("WALLPAPER_RETRY");
+                        }
                     }
                 }
                 serialLine = "";
@@ -1012,7 +1030,9 @@ static void process_serial_input(void)
             }
             if (serialLine.startsWith("COVER ")) {
                 int w = 0, h = 0, len = 0;
-                if (sscanf(serialLine.c_str(), "COVER %d %d %d", &w, &h, &len) == 3) {
+                unsigned int expected = 0;
+                int matched = sscanf(serialLine.c_str(), "COVER %d %d %d %u", &w, &h, &len, &expected);
+                if (matched >= 3) {
                     if (len == 0) {
                         apply_cover(0, 0, 0);
                     } else if (w == 80 && h == 64 && len == (int)sizeof(cover_in)) {
@@ -1024,7 +1044,14 @@ static void process_serial_input(void)
                             }
                             if (got < (size_t)len) delay(1);
                         }
-                        if (got == (size_t)len) apply_cover(w, h, len);
+                        bool ok = got == (size_t)len;
+                        if (ok && matched == 4) ok = image_checksum(cover_in, got) == expected;
+                        if (ok) {
+                            apply_cover(w, h, len);
+                            Serial.println("COVER_OK");
+                        } else {
+                            Serial.println("COVER_RETRY");
+                        }
                     }
                 }
                 serialLine = "";
@@ -1165,7 +1192,7 @@ static void poll_server(void)
 
 void setup()
 {
-    Serial.setRxBufferSize(16384);
+    Serial.setRxBufferSize(32768);
     Serial.begin(SERIAL_BAUD);
     delay(300);
 
