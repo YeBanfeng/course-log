@@ -88,7 +88,7 @@
 
       <div class="card">
         <h2>连接 WiFi</h2>
-        <p class="hint">首次配置需要 USB 串口连接；列表由板子扫描，只显示 2.4GHz WiFi。留空公网地址时使用电脑局域网 IP（需要同一 WiFi）；填写 HTTPS 公网地址后，板子只要有互联网即可，不需要和电脑连同一个 WiFi。</p>
+        <p class="hint">首次配置需要 USB 串口连接；列表由板子扫描，只显示 2.4GHz WiFi。同一路由器下会自动发现电脑；跨网络请使用下面的 ngrok 卡片。</p>
         <div class="inline">
           <button id="btnWifiScan">扫描 2.4GHz WiFi</button>
         </div>
@@ -96,9 +96,12 @@
         <select id="wifiNetwork" size="5"></select>
         <label class="field">密码（开放网络可留空）</label>
         <input type="password" id="wifiPassword" autocomplete="off" placeholder="输入 WiFi 密码">
-        <label class="field">公网地址（可选，跨网络控制时填写）</label>
-        <input type="text" id="wifiRemoteBase" autocomplete="off" placeholder="https://xxxx.trycloudflare.com">
-        <p class="hint">留空使用电脑局域网地址；跨网络时填写指向本机 8788 端口（remote_gateway.py）的 HTTPS 隧道地址。板子只需要能访问互联网。</p>
+        <details>
+          <summary>高级：其他 HTTPS 隧道地址</summary>
+          <label class="field">公网地址（Cloudflare 等手动隧道时填写）</label>
+          <input type="text" id="wifiRemoteBase" autocomplete="off" placeholder="https://xxxx.trycloudflare.com">
+          <p class="hint">使用 ngrok 卡片时无需手填；这里仅用于其他指向本机 8788 端口（remote_gateway.py）的 HTTPS 隧道。</p>
+        </details>
         <div class="inline">
           <button id="btnWifiConnect" class="primary">连接 WiFi</button>
         </div>
@@ -110,6 +113,24 @@
         <label class="check-row"><input type="checkbox" id="autostart"> <span>Windows 登录后自动启动后台服务</span></label>
         <p class="hint">勾选后，电脑登录 Windows 会自动运行服务；板子恢复供电后会自动连接 WiFi，并在同一局域网内自动发现电脑，无需填写 IP。 <span id="autostartStatus" class="muted"></span></p>
         <div id="wifiStatus" class="wifi-status" role="status">尚未扫描 WiFi</div>
+      </div>
+
+      <div class="card">
+        <h2>跨网络访问（ngrok 固定域名）</h2>
+        <p class="hint">一次性：安装 ngrok，注册账号，在 ngrok 控制台保留一个免费固定域名。之后都在这里操作，不需要手动敲隧道命令。电脑登录 Windows 后会自动启动 ngrok；板子会自动切换到公网地址，不需要重新填 IP。</p>
+
+        <label class="field">ngrok authtoken（仅用于调用一次 ngrok config add-authtoken，不保存在本项目）</label>
+        <input type="password" id="ngrokAuthtoken" autocomplete="off" placeholder="粘贴 ngrok dashboard 的 Authtoken">
+
+        <label class="field">ngrok 固定域名</label>
+        <input type="text" id="ngrokUrl" autocomplete="off" placeholder="https://xxxx.ngrok-free.app">
+
+        <label class="check-row"><input type="checkbox" id="ngrokEnabled"> <span>启用跨网络访问</span></label>
+        <div class="inline">
+          <button id="btnSaveTunnel" class="primary">保存并启动</button>
+          <span id="tunnelStatus" class="muted"></span>
+        </div>
+        <p class="hint">如果板子当前通过 USB 或局域网连接电脑，启用后它会在下一次状态同步时自动切换到公网地址。关闭此项后，板子下次请通过 USB 或用“连接 WiFi”重新配置回局域网。</p>
       </div>
     </div>
 
@@ -398,6 +419,39 @@ async function enableWifi() {
   }
 }
 
+async function loadTunnel() {
+  try {
+    const result = await fetchJson('/api/tunnel');
+    $('ngrokUrl').value = result.url || '';
+    $('ngrokEnabled').checked = !!result.enabled;
+    $('tunnelStatus').textContent = result.message || (result.running ? 'ngrok 运行中' : '未启用');
+  } catch (e) {}
+}
+
+async function saveTunnel() {
+  const url = $('ngrokUrl').value.trim();
+  const enabled = $('ngrokEnabled').checked;
+  const authtoken = $('ngrokAuthtoken').value.trim();
+  if (enabled && !/^https:\/\//.test(url)) {
+    $('tunnelStatus').textContent = '请填写 https:// 开头的固定域名';
+    return;
+  }
+  $('tunnelStatus').textContent = '正在设置...';
+  try {
+    const result = await fetchJson('/api/tunnel', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({url, enabled, authtoken})
+    });
+    $('ngrokAuthtoken').value = '';
+    $('tunnelStatus').textContent = result.message || (enabled ? '已启用' : '已关闭');
+    if (enabled && url) $('wifiRemoteBase').value = url;
+    await loadTunnel();
+  } catch (e) {
+    $('tunnelStatus').textContent = '设置失败：' + e.message;
+  }
+}
+
 async function loadAutostart() {
   try {
     const result = await fetchJson('/api/autostart');
@@ -481,11 +535,14 @@ $('btnWifiConnect').onclick = connectWifi;
 $('btnWifiOff').onclick = disconnectWifi;
 $('btnWifiOn').onclick = enableWifi;
 $('autostart').onchange = autostartChanged;
+$('btnSaveTunnel').onclick = saveTunnel;
 $('btnApplyAppearance').onclick = applyAppearance;
 loadAll();
 loadSchedule();
 loadWifi();
 loadAutostart();
+loadTunnel();
+setInterval(loadTunnel, 2000);
 setInterval(async () => {
   try {
     state = await fetchJson('/api/state');

@@ -10,3 +10,4 @@ server/lyrics/*.lrc
 Thumbs.db
 server/wallpaper_source.dat
 pc_gateway.log
+pc_ngrok.log

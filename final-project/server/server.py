@@ -21,7 +21,10 @@ import math
 import os
 import re
 import secrets
+import glob
+import shutil
 import socket
+import subprocess
 import struct
 import sys
 import threading
@@ -129,6 +132,8 @@ def load_config():
         "lyrics_cache_dir": "lyrics_cache",
         "remote_token": "",
         "remote_gateway_port": 8788,
+        "ngrok_enabled": False,
+        "ngrok_url": "",
     }
     if os.path.exists(CONFIG_PATH):
         with open(CONFIG_PATH, "r", encoding="utf-8") as f:
@@ -315,6 +320,127 @@ def autostart_command():
         exe = pythonw
     app = os.path.join(os.path.dirname(BASE_DIR), "pc_app.py")
     return exe, app
+
+NGROK_LOCK = threading.Lock()
+NGROK_PROCESS = None
+NGROK_LOG = None
+NGROK_STATE = {"running": False, "ready": False, "message": "未启用", "url": ""}
+
+
+def find_ngrok():
+    found = shutil.which("ngrok")
+    if found:
+        return found
+    candidates = [
+        os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "WinGet", "Links", "ngrok.exe"),
+        os.path.join(os.environ.get("ProgramFiles", ""), "ngrok", "ngrok.exe"),
+        os.path.join(os.environ.get("LOCALAPPDATA", ""), "ngrok", "ngrok.exe"),
+    ]
+    winget_match = os.path.expandvars(r"%LOCALAPPDATA%\Microsoft\WinGet\Packages\Ngrok.Ngrok_*\ngrok.exe")
+    candidates.extend(glob.glob(winget_match))
+    for path in candidates:
+        if path and os.path.exists(path):
+            return path
+    return ""
+
+
+def ngrok_ready(url):
+    try:
+        r = _HTTP.get("http://127.0.0.1:4040/api/tunnels", timeout=1.5)
+        if r.status_code != 200:
+            return False
+        data = r.json()
+        wanted = str(url or "").rstrip("/")
+        for tunnel in data.get("tunnels") or []:
+            if str(tunnel.get("public_url", "")).rstrip("/") == wanted:
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def stop_ngrok():
+    global NGROK_PROCESS, NGROK_LOG
+    with NGROK_LOCK:
+        proc = NGROK_PROCESS
+        log = NGROK_LOG
+        NGROK_PROCESS = None
+        NGROK_LOG = None
+        NGROK_STATE.update({"running": False, "ready": False, "message": "已停止"})
+    if proc is not None and proc.poll() is None:
+        try:
+            proc.terminate()
+        except Exception:
+            pass
+    if log is not None:
+        try:
+            log.close()
+        except Exception:
+            pass
+
+
+def start_ngrok():
+    global NGROK_PROCESS, NGROK_LOG
+    url = str(CONFIG.get("ngrok_url") or "").strip().rstrip("/")
+    if not CONFIG.get("ngrok_enabled"):
+        with NGROK_LOCK:
+            NGROK_STATE.update({"running": False, "ready": False, "message": "未启用", "url": ""})
+        return False
+    if not url.startswith("https://"):
+        with NGROK_LOCK:
+            NGROK_STATE.update({"running": False, "ready": False, "message": "请填写 HTTPS 固定域名", "url": ""})
+        return False
+    exe = find_ngrok()
+    if not exe:
+        with NGROK_LOCK:
+            NGROK_STATE.update({"running": False, "ready": False, "message": "未找到 ngrok.exe，请先安装 ngrok", "url": url})
+        return False
+    with NGROK_LOCK:
+        if NGROK_PROCESS is not None and NGROK_PROCESS.poll() is None:
+            return True
+        try:
+            log_path = os.path.join(os.path.dirname(BASE_DIR), "pc_ngrok.log")
+            log = open(log_path, "ab", buffering=0)
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            domain = url.replace("https://", "").replace("http://", "").split("/")[0]
+            NGROK_PROCESS = subprocess.Popen(
+                [exe, "http", str(CONFIG.get("remote_gateway_port", 8788)), "--domain", domain,
+                 "--log", "stdout", "--log-format", "logfmt"],
+                stdout=log,
+                stderr=log,
+                stdin=subprocess.DEVNULL,
+                creationflags=flags,
+                close_fds=True,
+            )
+            NGROK_LOG = log
+            NGROK_STATE.update({"running": True, "ready": False, "message": "ngrok 已启动，等待公网就绪...", "url": url})
+            return True
+        except Exception as exc:
+            NGROK_STATE.update({"running": False, "ready": False, "message": "启动 ngrok 失败: %s" % exc, "url": url})
+            return False
+
+
+def ngrok_manager_loop():
+    while True:
+        try:
+            if CONFIG.get("ngrok_enabled"):
+                with NGROK_LOCK:
+                    proc = NGROK_PROCESS
+                    url = str(CONFIG.get("ngrok_url", "")).strip().rstrip("/")
+                    running = proc is not None and proc.poll() is None
+                if proc is None or proc.poll() is not None:
+                    start_ngrok()
+                elif running and not NGROK_STATE.get("ready") and ngrok_ready(url):
+                    with NGROK_LOCK:
+                        NGROK_STATE.update({"ready": True, "message": "ngrok 公网已就绪"})
+            else:
+                with NGROK_LOCK:
+                    proc = NGROK_PROCESS
+                if proc is not None and proc.poll() is None:
+                    stop_ngrok()
+        except Exception:
+            pass
+        time.sleep(5)
 
 
 @app.before_request
@@ -1205,6 +1331,10 @@ def build_state():
         "cover_rev": int(control.get("cover_rev", 0)),
         "wifi_enabled": bool(control.get("wifi_enabled", True)),
         "link": "wifi" if device_link_is_wifi() else "usb",
+        "remote_base": (
+            str(CONFIG.get("ngrok_url", "")).strip().rstrip("/")
+            if CONFIG.get("ngrok_enabled") and NGROK_STATE.get("ready") else ""
+        ),
         "has_wallpaper": read_wallpaper_raw() is not None,
         "week": int(week) if week is not None else 0,
         "next_in_min": int(next_in_min or 0),
@@ -1390,6 +1520,44 @@ def _clamp_setting(field, value):
     except Exception:
         return None
     return max(low, min(high, value))
+
+
+@app.route("/api/tunnel", methods=["GET", "POST"])
+def api_tunnel():
+    global CONFIG
+    if request.method == "POST":
+        payload = request.get_json(silent=True) or {}
+        url = str(payload.get("url", CONFIG.get("ngrok_url", ""))).strip().rstrip("/")
+        enabled = bool(payload.get("enabled", False))
+        authtoken = str(payload.get("authtoken", "") or "").strip()
+        if enabled and not url.startswith("https://"):
+            return jsonify({"ok": False, "error": "ngrok 固定域名必须以 https:// 开头"}), 400
+        if authtoken:
+            exe = find_ngrok()
+            if not exe:
+                return jsonify({"ok": False, "error": "未找到 ngrok.exe，请先安装 ngrok"}), 400
+            try:
+                result = subprocess.run(
+                    [exe, "config", "add-authtoken", authtoken],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    timeout=20,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+            except Exception as exc:
+                return jsonify({"ok": False, "error": "配置 ngrok authtoken 失败: %s" % exc}), 500
+            if result.returncode != 0:
+                return jsonify({"ok": False, "error": "ngrok authtoken 配置失败"}), 400
+        CONFIG["ngrok_enabled"] = enabled
+        CONFIG["ngrok_url"] = url
+        save_config()
+        if enabled:
+            start_ngrok()
+        else:
+            stop_ngrok()
+    with NGROK_LOCK:
+        state = dict(NGROK_STATE)
+    return jsonify({"ok": True, "enabled": bool(CONFIG.get("ngrok_enabled")), "url": CONFIG.get("ngrok_url", ""), **state})
 
 
 @app.route("/api/autostart", methods=["GET", "POST"])
@@ -1754,6 +1922,7 @@ def main():
     if HAS_WINSDK:
         MediaWorker().start()
     threading.Thread(target=discovery_broadcaster, daemon=True).start()
+    threading.Thread(target=ngrok_manager_loop, daemon=True).start()
     print("LAN discovery broadcast UDP", DISCOVERY_PORT)
     global ELOG_WATCHER
     if ELOG_AVAILABLE:

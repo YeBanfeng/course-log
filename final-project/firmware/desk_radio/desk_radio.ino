@@ -492,6 +492,7 @@ static void http_add_token(HTTPClient &http, const String &url)
         http.addHeader("X-Device-Token", wifi_token);
     }
     http.addHeader("X-Device-Link", "wifi");
+    http.addHeader("ngrok-skip-browser-warning", "1");
 }
 
 static void load_wifi_config()
@@ -973,6 +974,13 @@ static void process_state_line(const String &payload)
         stop_wifi_and_forget();
         return;
     }
+    String remote_base = root["remote_base"] | "";
+    if (remote_base.startsWith("https://") && remote_base != wifi_api_base) {
+        wifi_api_base = remote_base;
+        save_wifi_config();
+        Serial.print("REMOTE_BASE ");
+        Serial.println(remote_base);
+    }
     update_ui(root);
     set_online(true);
 }
@@ -1142,6 +1150,13 @@ static void poll_server(void)
     if (!server_wifi_enabled && wifi_mode) {
         stop_wifi_and_forget();
         return;
+    }
+    String remote_base = root["remote_base"] | "";
+    if (remote_base.startsWith("https://") && remote_base != wifi_api_base) {
+        wifi_api_base = remote_base;
+        save_wifi_config();
+        Serial.print("REMOTE_BASE ");
+        Serial.println(remote_base);
     }
     update_ui(root);
     set_online(true);

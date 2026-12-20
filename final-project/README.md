@@ -259,18 +259,17 @@ WiFi 模式拉取状态和图片失败时，串口桥仍然作为 USB 备用通�
 - 板子开机后自动连接 NVS 中的 WiFi，并在 UDP 8789 监听电脑广播；电脑 IP 变化也不需要重新填写。控制台“Windows 登录后自动启动后台服务”会在系统登录后以后台方式启动 server/gateway/bridge。
 - 安全：局域网内的 `/api/*` 也要求板子携带 per-install token；控制台仍只在本机 127.0.0.1 使用。公网广播只包含 IP/端口，不包含 token；tunnel 仍必须走 8788 的 token 网关。
 
-### 跨网络访问（公网隧道）
+### 跨网络访问（ngrok 固定域名）
 
-`pc_app.py` 会额外启动 `remote_gateway.py`（默认只监听 `127.0.0.1:8788`）。该网关只转发板子需要的 `/api/state`、封面、壁纸和页面上报，并要求板子携带自动生成的 `X-Device-Token`；控制台和 `/api/control` 仍留在本机 8787，不要把 8787 暴露出去。
+`pc_app.py` 会启动 `remote_gateway.py`（本机 8788），只转发板子需要的 `/api/state`、封面、壁纸和页面上报，并要求 `X-Device-Token`；控制台和 `/api/control` 仍留在本机 8787。
 
-启动一个 HTTPS 隧道指向 **8788**，例如：
+前期的 ngrok 命令和手工复制地址已经集成到控制台：
 
-```powershell
-cloudflared tunnel --url http://127.0.0.1:8788
-```
+1. 一次性：安装 ngrok，在 ngrok 控制台保留一个免费固定域名，复制 Authtoken。
+2. 打开“跨网络访问（ngrok 固定域名）”，粘贴 Authtoken 和固定域名，勾选“启用跨网络访问”，点“保存并启动”。
+3. 之后不用再管：电脑登录后 server 会自动启动 ngrok；板子会通过状态同步自动切换到固定公网地址。
 
-把得到的 `https://...` 地址填到控制台 WiFi 卡片的“公网地址”里，再点连接/重新开启 WiFi。板子只需要能访问互联网，不再需要和电脑处于同一个 WiFi。远程地址必须使用 HTTPS，令牌会在 USB 下发配置时自动发给板子并存入 NVS。
-因为晚上会反复断电，跨网络场景**不要用临时 Quick Tunnel**（URL 每次重启都会变）；请使用 Cloudflare 命名隧道固定域名，或 ngrok 保留域名。否则电脑重启后板子仍指向旧地址，无法自动恢复。
+Authtoken 只用于执行 ngrok 的配置命令，不保存在本项目配置里。固定域名必须是 `https://`；不要用临时 Quick Tunnel，因为电脑重启后 URL 会变化。需要使用 Cloudflare 等其他隧道时，可在 WiFi 卡片的“高级：其他 HTTPS 隧道地址”里手动填写指向 8788 的固定 HTTPS 地址。
 
 ### 接口
 
@@ -294,6 +293,7 @@ cloudflared tunnel --url http://127.0.0.1:8788
 | POST | `/api/wifi/on` | 用保存的 WiFi 凭据重新开启无线连接 |
 | GET | `/api/device-command` | 串口桥读取待下发的设备命令 |
 | GET/POST | `/api/autostart` | 查询/设置 Windows 登录后自动启动后台服务 |
+| GET/POST | `/api/tunnel` | ngrok 固定域名隧道状态、域名、authtoken 配置和启停 |
 | POST | `/api/wifi/event` | 串口桥回传扫描/连接事件 |
 | GET | `/api/schedule` | 当前每周课程表 |
 | POST | `/api/schedule` | 保存每周课程表 JSON |
@@ -367,7 +367,7 @@ $cli = 'D:\Arduino\Arduino IDE\resources\app\lib\backend\resources\arduino-cli.e
 最近一次编译（含 WiFi、TLS、封面、壁纸、日程着色）：
 
 ```text
-Sketch uses 3531923 bytes of the custom 4MB APP partition.
+Sketch uses 3532399 bytes of the custom 4MB APP partition.
 Global variables use 213612 bytes (65%) of dynamic memory, leaving 114068 bytes.
 ```
 

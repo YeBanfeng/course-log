@@ -1,7 +1,8 @@
 #pragma once
 
 // ======== 网络配置 ========
-// ESP32-S3 只支持 2.4GHz WiFi；把这里改成电脑实际连接的 WiFi。
+// ESP32-S3 只支持 2.4GHz WiFi；实际 WiFi 凭据通过控制台的“连接 WiFi”下发并保存到 NVS。
+// 这里的常量只是首次编译/没有 NVS 凭据时的默认值，发布时保持占位符。
 #define WIFI_SSID "YOUR_WIFI_SSID"
 #define WIFI_PASSWORD "YOUR_WIFI_PASSWORD"
 
@@ -12,7 +13,7 @@
 // 传输方式：
 //   0 = WiFi，ESP32 直接请求电脑的 /api/state
 //   1 = USB 串口，电脑运行 serial_bridge.py 把 /api/state 推给开发板
-// 当前测试环境先用 USB 串口；WiFi 连不上时可改为 0。
+// 当前固件使用 USB 串口做配置/备用通道，WiFi 模式可在运行时开启。
 #define USE_SERIAL_LINK 1
 
 // 轮询间隔（毫秒）。歌词换行需要比较及时，建议 1 秒左右。
@@ -22,8 +23,8 @@
 #define SERIAL_BAUD 115200
 
 // 1.8 寸 ST7735S 原生 128x160 竖屏；现在按横屏 160x128 使用。
-// 如果画面上下颠倒，把 1 改成 3。
-#define TFT_ROTATION 1
+// 3 = 相对横屏旋转 180°。
+#define TFT_ROTATION 3
 
 // 用板载 BOOT 键切页：GPIO0 运行时按下为低电平。不想用就改成 -1。
 #define PAGE_BUTTON_PIN 0
