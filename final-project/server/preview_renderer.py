@@ -11,6 +11,7 @@ from __future__ import annotations
 import io
 import os
 from datetime import datetime
+import time
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -58,6 +59,23 @@ def _text(d, x, y, text, font, fill=PRIMARY, anchor="la"):
     if text is None:
         text = ""
     d.text(_xy(x, y), str(text), font=font, fill=fill, anchor=anchor)
+
+
+def _scroll_text(img, d, box, text, font, fill, origin, anchor, phase):
+    """Draw a label like the firmware: align when it fits, marquee when it does not."""
+    text = str(text or "")
+    x, y, w, h = box
+    if font.getlength(text) <= w * S:
+        _text(d, origin[0], origin[1], text, font, fill, anchor)
+        return
+    temp = Image.new("RGBA", (max(1, int(w * S)), max(1, int(h * S))), (0, 0, 0, 0))
+    td = ImageDraw.Draw(temp)
+    gap = font.getlength(" ") * 3
+    total = font.getlength(text) + gap
+    offset = (phase * 43.0 * S) % total if total > 0 else 0
+    ty = (origin[1] - y) * S
+    td.text((-offset, ty), text, font=font, fill=fill, anchor="la")
+    img.paste(temp, (int(x * S), int(y * S)), temp)
 
 
 def _clip(text, font, max_width):
@@ -172,6 +190,7 @@ def _data_weather_bg(code):
 
 def render_preview(state, cover_bytes=None, page=None, wallpaper_bytes=None):
     page = int(state.get("page", 0) if page is None else page)
+    phase = time.time()
     img = Image.new("RGB", (W, H), BG)
     d = ImageDraw.Draw(img)
 
@@ -200,12 +219,12 @@ def render_preview(state, cover_bytes=None, page=None, wallpaper_bytes=None):
         line = state.get("lyrics", {}).get("line") or "暂无歌词"
         next1 = state.get("lyrics", {}).get("next1") or ""
         next2 = state.get("lyrics", {}).get("next2") or ""
-        _text(d, 6, 2, _clip(title, F14, 110), F14, (255, 255, 255))
-        _text(d, 6, 19, _clip(artist, F12, 110), F12, (184, 203, 230))
+        _scroll_text(img, d, (6, 2, 110, 16), title, F14, (255, 255, 255), (6, 2), "la", phase)
+        _scroll_text(img, d, (6, 18, 110, 15), artist, F12, (184, 203, 230), (6, 19), "la", phase)
         _text(d, 154, 2, state.get("time", "--:--"), F10, (220, 232, 250), "ra")
-        _text(d, 80, 40, _clip(line, F16, 152), F16, (168, 212, 255), "ma")
-        _text(d, 80, 72, _clip(next1, F10, 152), F10, (220, 232, 248), "ma")
-        _text(d, 80, 87, _clip(next2, F10, 152), F10, (188, 205, 230), "ma")
+        _scroll_text(img, d, (4, 38, 152, 20), line, F16, (168, 212, 255), (80, 40), "ma", phase)
+        _scroll_text(img, d, (4, 68, 152, 13), next1, F10, (220, 232, 248), (80, 72), "ma", phase)
+        _scroll_text(img, d, (4, 82, 152, 13), next2, F10, (188, 205, 230), (80, 87), "ma", phase)
         _rect(d, 6, 104, 148, 2, TRACK, 1)
         val = progress_value(state)
         _rect(d, 6, 104, max(0, int(148 * val)), 2, ACCENT, 1)
@@ -242,8 +261,8 @@ def render_preview(state, cover_bytes=None, page=None, wallpaper_bytes=None):
     short = date_text
     if len(date_text) >= 10:
         short = date_text[5:7] + "/" + date_text[8:10]
-    _text(d, 4, 20, _clip((state.get("weekday", "") + " " + short).strip(), F12, 60), F12, SECONDARY)
-    _text(d, 76, 2, "第%d周" % int(state.get("week", 0)), F12, ACCENT, "ma")
+    _scroll_text(img, d, (4, 20, 60, 15), (state.get("weekday", "") + " " + short).strip(), F12, SECONDARY, (4, 20), "la", phase)
+    _scroll_text(img, d, (56, 2, 40, 15), "第%d周" % int(state.get("week", 0)), F12, ACCENT, (76, 2), "ma", phase)
 
     next_min = int(state.get("next_in_min", 0) or 0)
     sched = state.get("schedule", []) or []
@@ -255,9 +274,9 @@ def render_preview(state, cover_bytes=None, page=None, wallpaper_bytes=None):
     else:
         countdown = "今日无课"
     _rect(d, 66, 19, 58, 16, GREEN, 4)
-    _text(d, 95, 20, _clip(countdown, F12, 56), F12, GREEN_TEXT, "ma")
+    _scroll_text(img, d, (67, 20, 56, 14), countdown, F12, GREEN_TEXT, (95, 20), "ma", phase)
 
-    _text(d, 158, 3, _clip("%s %s°C" % (weather.get("text", "天气"), weather.get("temp", 0)), F12, 60), F12, PRIMARY, "ra")
+    _scroll_text(img, d, (98, 3, 60, 15), "%s %s°C" % (weather.get("text", "天气"), weather.get("temp", 0)), F12, PRIMARY, (158, 3), "ra", phase)
     _weather_icon(d, int(weather.get("code", -1) or -1), 126, 20)
     # connection icon
     _text(d, 146, 20, "USB", F8, 0x5B9BFF if state.get("lyrics", {}).get("source") else 0x9FB0C7, "la")
@@ -267,7 +286,7 @@ def render_preview(state, cover_bytes=None, page=None, wallpaper_bytes=None):
     artist = state.get("lyrics", {}).get("artist") or ""
     if artist:
         song += " / " + artist
-    _text(d, 156, 37, _clip(song, F12, 94), F12, PRIMARY, "ra")
+    _scroll_text(img, d, (64, 37, 94, 16), song, F12, PRIMARY, (156, 37), "ra", phase)
 
     hl = -1
     for i, c in enumerate(sched[:2]):
@@ -281,7 +300,7 @@ def render_preview(state, cover_bytes=None, page=None, wallpaper_bytes=None):
         room = c.get("room", "") or ""
         if room:
             text += " " + room
-        _text(d, 4, y, _clip(text, F12, 152), F12, GREEN_TEXT if i == hl else PRIMARY)
+        _scroll_text(img, d, (4, y, 152, 15), text, F12, GREEN_TEXT if i == hl else PRIMARY, (4, y), "la", phase)
     if not sched:
         _text(d, 4, 55, "今日无课", F12, PRIMARY)
 
@@ -290,8 +309,8 @@ def render_preview(state, cover_bytes=None, page=None, wallpaper_bytes=None):
     val = progress_value(state)
     _rect(d, 4, 90, max(0, int(152 * val)), 2, ACCENT, 1)
 
-    _text(d, 4, 96, _clip(state.get("lyrics", {}).get("line") or "暂无歌词", F14, 152), F14, ACCENT)
-    _text(d, 4, 113, _clip(state.get("lyrics", {}).get("next1") or "", F10, 152), F10, PRIMARY)
+    _scroll_text(img, d, (4, 96, 152, 16), state.get("lyrics", {}).get("line") or "暂无歌词", F14, ACCENT, (4, 96), "la", phase)
+    _scroll_text(img, d, (4, 112, 152, 13), state.get("lyrics", {}).get("next1") or "", F10, PRIMARY, (4, 113), "la", phase)
     _rect(d, 0, 0, 160, 128, None, 0, outline=(70, 96, 132), width=1)
     return img
 

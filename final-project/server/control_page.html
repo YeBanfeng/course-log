@@ -95,11 +95,16 @@ async function fetchJson(url, options) {
   return data;
 }
 
+function refreshPreview() {
+  if (!state) return;
+  const preview = $('preview');
+  if (preview) preview.src = '/api/preview.png?page=' + state.page + '&t=' + Date.now();
+}
+
 function renderState() {
   if (!state) return;
   const page = state.page ? '歌词氛围页' : '数据页';
-  const preview = $('preview');
-  if (preview) preview.src = '/api/preview.png?page=' + state.page + '&t=' + Date.now();
+  refreshPreview();
   $('pageNow').textContent = '当前：' + page;
   $('btnData').classList.toggle('active', state.page === 0);
   $('btnAmbiance').classList.toggle('active', state.page === 1);
@@ -247,6 +252,9 @@ setInterval(async () => {
     renderState();
   } catch (e) {}
 }, 1000);
+// The firmware marquee labels are mirrored in the PC projection. Refresh the
+// rendered frame faster than the state so long lines visibly scroll.
+setInterval(refreshPreview, 150);
 </script>
 </body>
 </html>
