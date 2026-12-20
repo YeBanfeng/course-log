@@ -127,7 +127,7 @@ def main():
                         print("ESP32 page report:", page, flush=True)
                     except Exception as exc:
                         print("page report failed:", exc, flush=True)
-                elif line.startswith("display page:") or "starting" in line or "JSON error" in line:
+                elif line.startswith("display page:") or "starting" in line or "JSON error" in line or line.startswith("LAN "):
                     print("ESP32:", line, flush=True)
                     if "starting" in line:
                         flags["force_cover"] = True

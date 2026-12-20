@@ -226,7 +226,7 @@ API: http://<电脑IP>:8787/api/state
 ### USB + WiFi 双模式（当前固件）
 
 固件开机先用 USB 串口作为配置和备用数据通道；在控制台“连接 WiFi”里扫描并选择 2.4GHz 网络后，板子会把凭据保存到 NVS 并直接 HTTP 轮询 `/api/state`、封面和壁纸。
-同一局域网控制时，电脑和板子需要处于同一个 WiFi；跨网络时使用下面的公网隧道网关。ESP32-S3 只能连接 2.4GHz，电脑可以连接任意网络。
+**推荐方案：局域网自动发现。** 电脑接宽带（有线或 5GHz 都行），板子连接同一个路由器/宽带的 2.4GHz WiFi；电脑端 8787 只对本机控制台开放，板子通过自动发现找到电脑，不经过公网。跨网络时才使用下面的 HTTPS 隧道网关。
 
 电脑端另开一个窗口：
 
@@ -250,12 +250,14 @@ python serial_bridge.py --port COM12
 
 WiFi 连接入口在控制台左侧“连接 WiFi”：点“扫描 2.4GHz WiFi”，选择网络、输入密码、点“连接 WiFi”。
 状态会依次显示“正在扫描”“正在连接”“WiFi 连接成功，IP：…”。配置经 USB 串口下发给板子，成功后保存到 NVS；掉电重启会自动重连。
-`SWJTU-WiFi` 实测可连接并获取 IP；同一局域网时电脑和板子要在同一个 2.4GHz 网络，跨网络请用公网隧道。
+`SWJTU-WiFi` 实测可连接并获取 IP；同一路由器下，板子开机自动连 WiFi 后会自动发现电脑。
 WiFi 模式拉取状态和图片失败时，串口桥仍然作为 USB 备用通道继续控制屏幕。
 
 - 控制台提供“断开 WiFi / 切回 USB”和“开启 WiFi（已保存网络）”：断开后关闭自动连接、保留 NVS 凭据，重启保持 USB；点“开启 WiFi”会用保存的网络重连。
 - 电池供电时 WiFi 发射瞬间可能让 ST7735 掉初始化而白屏。固件将 WiFi 发射功率降到 8.5dBm、启用 modem sleep、启动后延迟 500ms，并在 WiFi 连上后重新初始化 ST7735 并整屏重绘；若仍白屏，应检查电池/5V 供电的瞬态电流。
 - 串口桥的本地 HTTP 请求已绕过 Windows 系统代理；断线后自动重连，并在重连/设备重启时强制重发状态、封面和壁纸。
+- 板子开机后自动连接 NVS 中的 WiFi，并在 UDP 8789 监听电脑广播；电脑 IP 变化也不需要重新填写。控制台“Windows 登录后自动启动后台服务”会在系统登录后以后台方式启动 server/gateway/bridge。
+- 安全：局域网内的 `/api/*` 也要求板子携带 per-install token；控制台仍只在本机 127.0.0.1 使用。公网广播只包含 IP/端口，不包含 token；tunnel 仍必须走 8788 的 token 网关。
 
 ### 跨网络访问（公网隧道）
 
@@ -268,6 +270,7 @@ cloudflared tunnel --url http://127.0.0.1:8788
 ```
 
 把得到的 `https://...` 地址填到控制台 WiFi 卡片的“公网地址”里，再点连接/重新开启 WiFi。板子只需要能访问互联网，不再需要和电脑处于同一个 WiFi。远程地址必须使用 HTTPS，令牌会在 USB 下发配置时自动发给板子并存入 NVS。
+因为晚上会反复断电，跨网络场景**不要用临时 Quick Tunnel**（URL 每次重启都会变）；请使用 Cloudflare 命名隧道固定域名，或 ngrok 保留域名。否则电脑重启后板子仍指向旧地址，无法自动恢复。
 
 ### 接口
 
@@ -290,6 +293,7 @@ cloudflared tunnel --url http://127.0.0.1:8788
 | POST | `/api/wifi/off` | 断开 WiFi，关闭自动连接并回到 USB 通道（保留凭据） |
 | POST | `/api/wifi/on` | 用保存的 WiFi 凭据重新开启无线连接 |
 | GET | `/api/device-command` | 串口桥读取待下发的设备命令 |
+| GET/POST | `/api/autostart` | 查询/设置 Windows 登录后自动启动后台服务 |
 | POST | `/api/wifi/event` | 串口桥回传扫描/连接事件 |
 | GET | `/api/schedule` | 当前每周课程表 |
 | POST | `/api/schedule` | 保存每周课程表 JSON |
@@ -363,8 +367,8 @@ $cli = 'D:\Arduino\Arduino IDE\resources\app\lib\backend\resources\arduino-cli.e
 最近一次编译（含 WiFi、TLS、封面、壁纸、日程着色）：
 
 ```text
-Sketch uses 3526571 bytes of the custom 4MB APP partition.
-Global variables use 213196 bytes (65%) of dynamic memory, leaving 114484 bytes.
+Sketch uses 3531923 bytes of the custom 4MB APP partition.
+Global variables use 213612 bytes (65%) of dynamic memory, leaving 114068 bytes.
 ```
 
 封面和壁纸各占约 40KB 放大缓冲，合计约 80KB；桌面投影端不占用 ESP32 资源。

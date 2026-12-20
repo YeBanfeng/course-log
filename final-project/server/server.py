@@ -23,6 +23,7 @@ import re
 import secrets
 import socket
 import struct
+import sys
 import threading
 import time
 from datetime import datetime
@@ -78,6 +79,7 @@ CONTROL_PATH = os.path.join(BASE_DIR, "control.json")
 WALLPAPER_PATH = os.path.join(BASE_DIR, "wallpaper.raw")
 WALLPAPER_SOURCE_PATH = os.path.join(BASE_DIR, "wallpaper_source.dat")
 WEEKDAY_CN = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
+DISCOVERY_PORT = 8789
 
 WMO_TEXT = {
     0: "晴",
@@ -296,6 +298,24 @@ DEVICE_LINK_LOCK = threading.Lock()
 LAST_WIFI_REQUEST = 0.0
 LAST_WIFI_IP = ""
 
+AUTOSTART_NAME = "YuncunStationServices.vbs"
+
+
+def autostart_path():
+    appdata = os.environ.get("APPDATA", "")
+    if not appdata:
+        return ""
+    return os.path.join(appdata, "Microsoft", "Windows", "Start Menu", "Programs", "Startup", AUTOSTART_NAME)
+
+
+def autostart_command():
+    exe = sys.executable
+    pythonw = os.path.join(os.path.dirname(exe), "pythonw.exe")
+    if os.path.exists(pythonw):
+        exe = pythonw
+    app = os.path.join(os.path.dirname(BASE_DIR), "pc_app.py")
+    return exe, app
+
 
 @app.before_request
 def _mark_device_link():
@@ -309,6 +329,10 @@ def _mark_device_link():
             LAST_WIFI_REQUEST = time.time()
             if not is_local and remote:
                 LAST_WIFI_IP = remote
+    if request.path.startswith("/api/") and not is_local:
+        supplied = request.headers.get("X-Device-Token", "")
+        if not REMOTE_TOKEN or supplied != REMOTE_TOKEN:
+            return jsonify({"ok": False, "error": "unauthorized"}), 401
     return None
 
 LYRIC_CACHE = {}          # key -> {"id": ..., "lines": [(sec, text)], "duration": ..., "raw": ...}
@@ -335,6 +359,23 @@ def local_ip():
         return ip
     except Exception:
         return "127.0.0.1"
+
+
+def discovery_broadcaster():
+    """Announce this server on the local LAN; the board listens on UDP 8789."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+    while True:
+        try:
+            ip = local_ip()
+            if ip and not ip.startswith("127."):
+                message = ("YUNCUN_HTTP %s %d" % (ip, int(CONFIG["port"]))).encode("ascii")
+                sock.sendto(message, ("255.255.255.255", DISCOVERY_PORT))
+                if ip.count(".") == 3:
+                    sock.sendto(message, (ip.rsplit(".", 1)[0] + ".255", DISCOVERY_PORT))
+        except Exception:
+            pass
+        time.sleep(2)
 
 
 def weekday_index():
@@ -1351,6 +1392,36 @@ def _clamp_setting(field, value):
     return max(low, min(high, value))
 
 
+@app.route("/api/autostart", methods=["GET", "POST"])
+def api_autostart():
+    path = autostart_path()
+    if not path:
+        return jsonify({"ok": False, "error": "APPDATA not available"}), 500
+    if request.method == "POST":
+        payload = request.get_json(silent=True) or {}
+        enabled = bool(payload.get("enabled", False))
+        if enabled:
+            exe, app = autostart_command()
+            if not os.path.exists(app):
+                return jsonify({"ok": False, "error": "pc_app.py not found"}), 500
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            safe_exe = exe.replace('"', '""')
+            safe_app = app.replace('"', '""')
+            content = (
+                'Set shell = CreateObject("WScript.Shell")\r\n'
+                'shell.Run """%s"" ""%s"" --services-only", 0, False\r\n'
+                % (safe_exe, safe_app)
+            )
+            with open(path, "w", encoding="ascii", errors="replace") as f:
+                f.write(content)
+        else:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+    return jsonify({"ok": True, "enabled": os.path.exists(path), "path": path})
+
+
 @app.route("/api/appearance", methods=["GET", "POST"])
 def api_appearance():
     if request.method == "GET":
@@ -1476,7 +1547,7 @@ def api_wifi_on():
             "networks": WIFI_STATE.get("networks", []),
         })
     with DEVICE_COMMAND_LOCK:
-        DEVICE_COMMAND = {"cmd": "wifi_on"}
+        DEVICE_COMMAND = {"cmd": "wifi_on", "token": REMOTE_TOKEN}
     return jsonify({"ok": True})
 
 
@@ -1682,6 +1753,8 @@ def main():
         print("当前页面:", "歌词氛围页" if CONTROL["page"] else "数据页", "rev", CONTROL["page_rev"])
     if HAS_WINSDK:
         MediaWorker().start()
+    threading.Thread(target=discovery_broadcaster, daemon=True).start()
+    print("LAN discovery broadcast UDP", DISCOVERY_PORT)
     global ELOG_WATCHER
     if ELOG_AVAILABLE:
         ELOG_WATCHER = CloudMusicElog()

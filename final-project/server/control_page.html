@@ -17,6 +17,8 @@
   button.active { background: #2f6bd8; color: #fff; border-color: #2f6bd8; }
   input[type=text], input[type=number], input[type=password], select, textarea { width: 100%; box-sizing: border-box; border: 1px solid #d0d5dd; border-radius: 6px; padding: 7px 9px; margin: 4px 0 10px; background: #fff; }
   input[type=range] { width: 100%; margin: 2px 0 8px; }
+  .check-row { display: flex; align-items: center; gap: 8px; margin: 10px 0 2px; }
+  .check-row input[type=checkbox] { width: auto; margin: 0; }
   .wifi-status { font-size: 13px; line-height: 1.5; margin-top: 6px; padding: 8px 10px; border-radius: 7px; background: #f8fafc; color: #475467; border: 1px solid #e4e7ec; }
   .wifi-status.connecting { color: #92400e; background: #fffbeb; border-color: #fde68a; }
   .wifi-status.connected { color: #166534; background: #f0fdf4; border-color: #bbf7d0; }
@@ -105,6 +107,8 @@
           <button id="btnWifiOff">断开 WiFi</button>
         </div>
         <p class="hint">断开后不再自动连接，重启后保持 USB 模式；WiFi 凭据会保留，可用“开启 WiFi”重新连接。</p>
+        <label class="check-row"><input type="checkbox" id="autostart"> <span>Windows 登录后自动启动后台服务</span></label>
+        <p class="hint">勾选后，电脑登录 Windows 会自动运行服务；板子恢复供电后会自动连接 WiFi，并在同一局域网内自动发现电脑，无需填写 IP。 <span id="autostartStatus" class="muted"></span></p>
         <div id="wifiStatus" class="wifi-status" role="status">尚未扫描 WiFi</div>
       </div>
     </div>
@@ -394,6 +398,28 @@ async function enableWifi() {
   }
 }
 
+async function loadAutostart() {
+  try {
+    const result = await fetchJson('/api/autostart');
+    $('autostart').checked = !!result.enabled;
+  } catch (e) {}
+}
+
+async function autostartChanged() {
+  const enabled = $('autostart').checked;
+  $('autostartStatus').textContent = enabled ? '正在设置...' : '正在取消...';
+  try {
+    const result = await fetchJson('/api/autostart', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({enabled})
+    });
+    $('autostartStatus').textContent = result.enabled ? '已启用' : '未启用';
+  } catch (e) {
+    $('autostartStatus').textContent = '设置失败：' + e.message;
+  }
+}
+
 async function disconnectWifi() {
   setWifiStatus('正在断开 WiFi，切回 USB...', 'connecting');
   try {
@@ -454,10 +480,12 @@ $('btnWifiScan').onclick = scanWifi;
 $('btnWifiConnect').onclick = connectWifi;
 $('btnWifiOff').onclick = disconnectWifi;
 $('btnWifiOn').onclick = enableWifi;
+$('autostart').onchange = autostartChanged;
 $('btnApplyAppearance').onclick = applyAppearance;
 loadAll();
 loadSchedule();
 loadWifi();
+loadAutostart();
 setInterval(async () => {
   try {
     state = await fetchJson('/api/state');

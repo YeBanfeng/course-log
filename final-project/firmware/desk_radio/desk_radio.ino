@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <WiFi.h>
+#include <WiFiUdp.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
@@ -81,6 +82,10 @@ static String wifi_password;
 static String wifi_api_base;
 static String wifi_token;
 static bool wifi_has_creds = false;
+static WiFiUDP lan_discovery;
+static bool lan_discovery_started = false;
+static bool lan_discovery_reported = false;
+static void start_lan_discovery();
 static bool wifi_enabled = false;
 static bool wifi_mode = false;
 static String wifi_cover_key;
@@ -457,6 +462,7 @@ static bool connect_wifi_creds(const String &ssid, const String &password, unsig
     if (WiFi.status() == WL_CONNECTED) {
         Serial.print("WiFi connected, IP: ");
         Serial.println(WiFi.localIP());
+        start_lan_discovery();
         return true;
     }
     Serial.println("WiFi connect timeout");
@@ -479,8 +485,9 @@ static bool http_begin(HTTPClient &http, WiFiClient &plain, WiFiClientSecure &se
     return http.begin(plain, url);
 }
 
-static void http_add_token(HTTPClient &http)
+static void http_add_token(HTTPClient &http, const String &url)
 {
+    // LAN requests are accepted only with this per-install token too.
     if (wifi_token.length() > 0) {
         http.addHeader("X-Device-Token", wifi_token);
     }
@@ -550,6 +557,9 @@ static void stop_wifi_and_forget()
 {
     WiFi.disconnect(true);
     WiFi.mode(WIFI_OFF);
+    lan_discovery.stop();
+    lan_discovery_started = false;
+    lan_discovery_reported = false;
     wifi_mode = false;
     wifi_enabled = false;
     // Keep SSID/password/API base/token in NVS so the switch can turn WiFi
@@ -557,6 +567,42 @@ static void stop_wifi_and_forget()
     save_wifi_config();
     set_online(false);
     Serial.println("WIFI_OFF");
+}
+
+static void start_lan_discovery()
+{
+    if (lan_discovery_started) return;
+    if (lan_discovery.begin(8789)) {
+        lan_discovery_started = true;
+        Serial.print("LAN discovery listening on ");
+        Serial.println(WiFi.localIP());
+    }
+}
+
+static void poll_lan_discovery()
+{
+    if (!lan_discovery_started) return;
+    int size = lan_discovery.parsePacket();
+    if (size <= 0) return;
+    char buf[96];
+    int len = lan_discovery.read(buf, sizeof(buf) - 1);
+    if (len <= 0) return;
+    buf[len] = 0;
+    if (strncmp(buf, "YUNCUN_HTTP ", 12) != 0) return;
+    char ip[48];
+    int port = 0;
+    if (sscanf(buf + 12, "%47s %d", ip, &port) != 2 || port <= 0) return;
+    String discovered = String("http://") + String(ip) + ":" + String(port);
+    if (wifi_api_base.startsWith("https://")) return;
+    if (discovered != wifi_api_base) {
+        wifi_api_base = discovered;
+        lan_discovery_reported = false;
+    }
+    if (!lan_discovery_reported) {
+        Serial.print("LAN server: ");
+        Serial.println(discovered);
+        lan_discovery_reported = true;
+    }
 }
 
 static void report_page(int page)
@@ -569,7 +615,7 @@ static void report_page(int page)
         http.setTimeout(2000);
         if (!http_begin(http, plain, secure, base + "/api/device-page")) return;
         http.addHeader("Content-Type", "application/json");
-        http_add_token(http);
+        http_add_token(http, base + "/api/device-page");
         String body = String("{\"page\":") + String(page) + "}";
         http.POST(body);
         http.end();
@@ -837,6 +883,8 @@ static void handle_wifi_command(JsonObject doc)
         return;
     }
     if (cmd == "wifi_on") {
+        String token = doc["token"] | "";
+        if (!token.isEmpty()) wifi_token = token;
         if (!wifi_has_creds || wifi_ssid.isEmpty()) {
             Serial.println("WIFI_FAIL no saved network");
             return;
@@ -995,7 +1043,7 @@ static bool http_get_binary(const String &url, uint8_t *buf, size_t len)
     HTTPClient http;
     http.setTimeout(5000);
     if (!http_begin(http, plain, secure, url)) return false;
-    http_add_token(http);
+    http_add_token(http, url);
     int code = http.GET();
     if (code != HTTP_CODE_OK) {
         http.end();
@@ -1069,7 +1117,7 @@ static void poll_server(void)
         set_online(false);
         return;
     }
-    http_add_token(http);
+    http_add_token(http, base + "/api/state");
     int code = http.GET();
     if (code != HTTP_CODE_OK) {
         http.end();
@@ -1168,6 +1216,9 @@ void loop()
 #endif
 
     process_serial_input();
+    if (wifi_mode && WiFi.status() == WL_CONNECTED) {
+        poll_lan_discovery();
+    }
 
     if (wifi_mode) {
         if (WiFi.status() != WL_CONNECTED && now - last_wifi_ms > 5000) {
