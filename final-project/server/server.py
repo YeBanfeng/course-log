@@ -20,6 +20,7 @@ import json
 import math
 import os
 import re
+import secrets
 import socket
 import struct
 import threading
@@ -124,6 +125,8 @@ def load_config():
         "schedule_file": "schedule.json",
         "lyrics_dir": "lyrics",
         "lyrics_cache_dir": "lyrics_cache",
+        "remote_token": "",
+        "remote_gateway_port": 8788,
     }
     if os.path.exists(CONFIG_PATH):
         with open(CONFIG_PATH, "r", encoding="utf-8") as f:
@@ -133,11 +136,32 @@ def load_config():
 
 CONFIG = load_config()
 
+
+def save_config():
+    try:
+        with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+            json.dump(CONFIG, f, ensure_ascii=False, indent=2)
+    except Exception as exc:
+        print("config save failed:", exc)
+
+
+def ensure_remote_token():
+    token = str(CONFIG.get("remote_token") or "").strip()
+    if not token:
+        token = secrets.token_urlsafe(24)
+        CONFIG["remote_token"] = token
+        save_config()
+    return token
+
+
+REMOTE_TOKEN = ensure_remote_token()
+
 CONTROL_DEFAULT = {
     "page": 0,
     "page_rev": 0,
     "wallpaper_rev": 0,
     "cover_rev": 0,
+    "wifi_enabled": True,
     "appearance": {
         "main": {"brightness": 0.48, "blur": 1.2},
         "ambiance": {"brightness": 0.52, "blur": 1.6},
@@ -178,6 +202,8 @@ def load_control():
             for key in ("page", "page_rev", "week", "wallpaper_rev", "cover_rev"):
                 if key in saved:
                     control[key] = saved[key]
+            if "wifi_enabled" in saved:
+                control["wifi_enabled"] = bool(saved["wifi_enabled"])
             for key in ("weather_override", "lyrics_override", "schedule_override"):
                 if isinstance(saved.get(key), dict):
                     control[key].update(saved[key])
@@ -261,9 +287,29 @@ WIFI_STATE = {
     "networks": [],
     "ip": "",
     "ssid": "",
+    "remote_base": "",
 }
 DEVICE_COMMAND_LOCK = threading.Lock()
 DEVICE_COMMAND = None
+
+DEVICE_LINK_LOCK = threading.Lock()
+LAST_WIFI_REQUEST = 0.0
+LAST_WIFI_IP = ""
+
+
+@app.before_request
+def _mark_device_link():
+    global LAST_WIFI_REQUEST, LAST_WIFI_IP
+    if not request.path.startswith("/api/"):
+        return None
+    remote = (request.remote_addr or "").replace("::ffff:", "")
+    is_local = remote in ("127.0.0.1", "::1", "")
+    if request.headers.get("X-Device-Link") == "wifi" or not is_local:
+        with DEVICE_LINK_LOCK:
+            LAST_WIFI_REQUEST = time.time()
+            if not is_local and remote:
+                LAST_WIFI_IP = remote
+    return None
 
 LYRIC_CACHE = {}          # key -> {"id": ..., "lines": [(sec, text)], "duration": ..., "raw": ...}
 LYRIC_FAIL = {}           # key -> next retry unix time
@@ -1091,6 +1137,12 @@ def effective_lyrics(media):
     }
 
 
+def device_link_is_wifi():
+    with CONTROL_LOCK:
+        enabled = bool(CONTROL.get("wifi_enabled", True))
+    return enabled and (time.time() - LAST_WIFI_REQUEST < 5)
+
+
 def build_state():
     now = local_now()
     with MEDIA_LOCK:
@@ -1110,6 +1162,8 @@ def build_state():
         "page_rev": int(control.get("page_rev", 0)),
         "wallpaper_rev": int(control.get("wallpaper_rev", 0)),
         "cover_rev": int(control.get("cover_rev", 0)),
+        "wifi_enabled": bool(control.get("wifi_enabled", True)),
+        "link": "wifi" if device_link_is_wifi() else "usb",
         "has_wallpaper": read_wallpaper_raw() is not None,
         "week": int(week) if week is not None else 0,
         "next_in_min": int(next_in_min or 0),
@@ -1367,7 +1421,13 @@ def api_appearance():
 @app.route("/api/wifi/status", methods=["GET"])
 def api_wifi_status():
     with WIFI_LOCK:
-        return jsonify({"ok": True, **WIFI_STATE})
+        result = {"ok": True, **WIFI_STATE}
+        result["enabled"] = bool(CONTROL.get("wifi_enabled", True))
+    if result.get("state") == "idle" and device_link_is_wifi():
+        result["state"] = "connected"
+        result["message"] = "WiFi 已连接（板子正在无线轮询）"
+        result["ip"] = result.get("ip") or LAST_WIFI_IP
+    return jsonify(result)
 
 
 @app.route("/api/wifi/scan", methods=["POST"])
@@ -1395,8 +1455,28 @@ def api_wifi_off():
             "ssid": "",
             "networks": WIFI_STATE.get("networks", []),
         })
+    with CONTROL_LOCK:
+        CONTROL["wifi_enabled"] = False
+        save_control()
     with DEVICE_COMMAND_LOCK:
         DEVICE_COMMAND = {"cmd": "wifi_off"}
+    return jsonify({"ok": True})
+
+
+@app.route("/api/wifi/on", methods=["POST"])
+def api_wifi_on():
+    global DEVICE_COMMAND
+    with CONTROL_LOCK:
+        CONTROL["wifi_enabled"] = True
+        save_control()
+    with WIFI_LOCK:
+        WIFI_STATE.update({
+            "state": "connecting",
+            "message": "正在开启 WiFi...",
+            "networks": WIFI_STATE.get("networks", []),
+        })
+    with DEVICE_COMMAND_LOCK:
+        DEVICE_COMMAND = {"cmd": "wifi_on"}
     return jsonify({"ok": True})
 
 
@@ -1408,19 +1488,30 @@ def api_wifi_connect():
     password = str(payload.get("password", ""))
     if not ssid:
         return jsonify({"ok": False, "error": "请选择 WiFi"}), 400
-    api_base = "http://%s:%s" % (local_ip(), CONFIG["port"])
+    requested_base = str(payload.get("api_base", "")).strip().rstrip("/")
+    if requested_base:
+        if not requested_base.startswith("https://"):
+            return jsonify({"ok": False, "error": "远程地址必须使用 https://"}), 400
+        api_base = requested_base
+    else:
+        api_base = "http://%s:%s" % (local_ip(), CONFIG["port"])
     with WIFI_LOCK:
         WIFI_STATE.update({
             "state": "connecting",
             "message": "正在连接 WiFi：%s..." % ssid,
             "ssid": ssid,
+            "remote_base": requested_base,
             "networks": WIFI_STATE.get("networks", []),
         })
+    with CONTROL_LOCK:
+        CONTROL["wifi_enabled"] = True
+        save_control()
     command = {
         "cmd": "wifi_connect",
         "ssid": ssid,
         "password": password,
         "api_base": api_base,
+        "token": REMOTE_TOKEN,
     }
     with DEVICE_COMMAND_LOCK:
         DEVICE_COMMAND = command
@@ -1486,6 +1577,9 @@ def api_wifi_event():
             WIFI_STATE["message"] = "正在连接 WiFi：%s..." % ssid
             WIFI_STATE["ssid"] = ssid
         elif event == "connected":
+            global LAST_WIFI_REQUEST
+            with DEVICE_LINK_LOCK:
+                LAST_WIFI_REQUEST = time.time()
             ip = str(payload.get("ip", ""))
             WIFI_STATE["state"] = "connected"
             WIFI_STATE["ip"] = ip

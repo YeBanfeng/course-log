@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <WiFi.h>
+#include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
 #include <Preferences.h>
@@ -78,7 +79,9 @@ static Preferences wifiPrefs;
 static String wifi_ssid;
 static String wifi_password;
 static String wifi_api_base;
+static String wifi_token;
 static bool wifi_has_creds = false;
+static bool wifi_enabled = false;
 static bool wifi_mode = false;
 static String wifi_cover_key;
 static int wifi_cover_rev = -1;
@@ -439,7 +442,10 @@ static bool connect_wifi_creds(const String &ssid, const String &password, unsig
 {
     if (WiFi.status() == WL_CONNECTED && WiFi.SSID() == ssid) return true;
     WiFi.mode(WIFI_STA);
-    WiFi.setSleep(false);
+    // Battery-backed boards can brown out during a full-power WiFi transmit
+    // burst. 8.5dBm is plenty indoors and keeps the current spike lower.
+    WiFi.setSleep(true);
+    WiFi.setTxPower(WIFI_POWER_8_5dBm);
     WiFi.disconnect();
     delay(80);
     WiFi.begin(ssid.c_str(), password.c_str());
@@ -464,15 +470,35 @@ static void connect_wifi(unsigned long timeout_ms)
                        timeout_ms);
 }
 
+static bool http_begin(HTTPClient &http, WiFiClient &plain, WiFiClientSecure &secure, const String &url)
+{
+    if (url.startsWith("https://")) {
+        secure.setInsecure();  // public tunnel terminates TLS; token protects the API
+        return http.begin(secure, url);
+    }
+    return http.begin(plain, url);
+}
+
+static void http_add_token(HTTPClient &http)
+{
+    if (wifi_token.length() > 0) {
+        http.addHeader("X-Device-Token", wifi_token);
+    }
+    http.addHeader("X-Device-Link", "wifi");
+}
+
 static void load_wifi_config()
 {
     wifi_ssid = "";
     wifi_password = "";
     wifi_api_base = "";
+    wifi_token = "";
     wifiPrefs.begin("yuncun", true);
     wifi_ssid = wifiPrefs.getString("ssid", "");
     wifi_password = wifiPrefs.getString("pass", "");
     wifi_api_base = wifiPrefs.getString("api", "");
+    wifi_token = wifiPrefs.getString("token", "");
+    wifi_enabled = wifiPrefs.getBool("enabled", true);
     wifiPrefs.end();
     if (wifi_api_base.isEmpty()) wifi_api_base = default_api_base();
     wifi_has_creds = wifi_ssid.length() > 0;
@@ -484,6 +510,8 @@ static void save_wifi_config()
     wifiPrefs.putString("ssid", wifi_ssid);
     wifiPrefs.putString("pass", wifi_password);
     wifiPrefs.putString("api", wifi_api_base);
+    wifiPrefs.putString("token", wifi_token);
+    wifiPrefs.putBool("enabled", wifi_enabled);
     wifiPrefs.end();
 }
 
@@ -506,15 +534,42 @@ static void set_online(bool online)
     update_link_icon();
 }
 
+static void reinit_display_after_power_dip()
+{
+    // A weak battery can reset the ST7735 during the WiFi association burst
+    // while the ESP32 itself keeps running, leaving a white panel. Re-run the
+    // panel init after the radio settles and force a full LVGL repaint.
+    delay(250);
+    tft.init();
+    tft.setRotation(TFT_ROTATION);
+    lv_obj_invalidate(lv_scr_act());
+    lv_refr_now(NULL);
+}
+
+static void stop_wifi_and_forget()
+{
+    WiFi.disconnect(true);
+    WiFi.mode(WIFI_OFF);
+    wifi_mode = false;
+    wifi_enabled = false;
+    // Keep SSID/password/API base/token in NVS so the switch can turn WiFi
+    // back on later, but do not auto-connect on the next boot.
+    save_wifi_config();
+    set_online(false);
+    Serial.println("WIFI_OFF");
+}
+
 static void report_page(int page)
 {
     if (wifi_mode && WiFi.status() == WL_CONNECTED) {
         String base = wifi_api_base.length() ? wifi_api_base : default_api_base();
-        WiFiClient client;
+        WiFiClient plain;
+        WiFiClientSecure secure;
         HTTPClient http;
-        http.setTimeout(1000);
-        if (!http.begin(client, base + "/api/device-page")) return;
+        http.setTimeout(2000);
+        if (!http_begin(http, plain, secure, base + "/api/device-page")) return;
         http.addHeader("Content-Type", "application/json");
+        http_add_token(http);
         String body = String("{\"page\":") + String(page) + "}";
         http.POST(body);
         http.end();
@@ -778,10 +833,34 @@ static void handle_wifi_command(JsonObject doc)
         return;
     }
     if (cmd == "wifi_off") {
-        WiFi.disconnect();
-        wifi_mode = false;
-        set_online(false);
-        Serial.println("WIFI_OFF");
+        stop_wifi_and_forget();
+        return;
+    }
+    if (cmd == "wifi_on") {
+        if (!wifi_has_creds || wifi_ssid.isEmpty()) {
+            Serial.println("WIFI_FAIL no saved network");
+            return;
+        }
+        Serial.print("WIFI_CONNECTING ");
+        Serial.println(wifi_ssid);
+        if (!connect_wifi_creds(wifi_ssid, wifi_password, 15000)) {
+            wifi_enabled = false;
+            save_wifi_config();
+            Serial.println("WIFI_FAIL timeout");
+            return;
+        }
+        wifi_enabled = true;
+        wifi_mode = true;
+        wifi_cover_key = "";
+        wifi_cover_rev = -1;
+        wifi_wallpaper_rev = -999;
+        save_wifi_config();
+        last_poll_ms = millis() - API_POLL_MS;
+        last_wifi_ms = millis();
+        update_link_icon();
+        Serial.print("WIFI_OK ");
+        Serial.println(WiFi.localIP());
+        reinit_display_after_power_dip();
         return;
     }
     if (cmd != "wifi_connect") return;
@@ -789,6 +868,7 @@ static void handle_wifi_command(JsonObject doc)
     String ssid = doc["ssid"] | "";
     String password = doc["password"] | "";
     String api_base = doc["api_base"] | "";
+    String token = doc["token"] | "";
     if (api_base.isEmpty()) api_base = default_api_base();
     while (api_base.endsWith("/")) api_base.remove(api_base.length() - 1);
     if (ssid.isEmpty()) {
@@ -806,7 +886,9 @@ static void handle_wifi_command(JsonObject doc)
     wifi_ssid = ssid;
     wifi_password = password;
     wifi_api_base = api_base;
+    wifi_token = token;
     wifi_has_creds = true;
+    wifi_enabled = true;
     wifi_mode = true;
     wifi_cover_key = "";
     wifi_cover_rev = -1;
@@ -817,6 +899,7 @@ static void handle_wifi_command(JsonObject doc)
     update_link_icon();
     Serial.print("WIFI_OK ");
     Serial.println(WiFi.localIP());
+    reinit_display_after_power_dip();
 }
 
 static void process_state_line(const String &payload)
@@ -837,6 +920,11 @@ static void process_state_line(const String &payload)
     // Keep accepting USB state even while WiFi is linked. This gives a safe
     // fallback when the PC and board are temporarily on different networks;
     // unplugging USB still leaves the HTTP polling path active.
+    bool server_wifi_enabled = root["wifi_enabled"] | true;
+    if (!server_wifi_enabled && wifi_mode) {
+        stop_wifi_and_forget();
+        return;
+    }
     update_ui(root);
     set_online(true);
 }
@@ -902,10 +990,12 @@ static void process_serial_input(void)
 
 static bool http_get_binary(const String &url, uint8_t *buf, size_t len)
 {
-    WiFiClient client;
+    WiFiClient plain;
+    WiFiClientSecure secure;
     HTTPClient http;
-    http.setTimeout(3000);
-    if (!http.begin(client, url)) return false;
+    http.setTimeout(5000);
+    if (!http_begin(http, plain, secure, url)) return false;
+    http_add_token(http);
     int code = http.GET();
     if (code != HTTP_CODE_OK) {
         http.end();
@@ -970,14 +1060,16 @@ static void poll_server(void)
         }
     }
 
-    WiFiClient client;
+    WiFiClient plain;
+    WiFiClientSecure secure;
     HTTPClient http;
-    http.setTimeout(1500);
+    http.setTimeout(4000);
     String base = wifi_api_base.length() ? wifi_api_base : default_api_base();
-    if (!http.begin(client, base + "/api/state")) {
+    if (!http_begin(http, plain, secure, base + "/api/state")) {
         set_online(false);
         return;
     }
+    http_add_token(http);
     int code = http.GET();
     if (code != HTTP_CODE_OK) {
         http.end();
@@ -997,9 +1089,15 @@ static void poll_server(void)
         return;
     }
 
-    update_ui(doc.as<JsonObject>());
+    JsonObject root = doc.as<JsonObject>();
+    bool server_wifi_enabled = root["wifi_enabled"] | true;
+    if (!server_wifi_enabled && wifi_mode) {
+        stop_wifi_and_forget();
+        return;
+    }
+    update_ui(root);
     set_online(true);
-    fetch_remote_images(doc.as<JsonObject>());
+    fetch_remote_images(root);
 }
 
 void setup()
@@ -1037,11 +1135,13 @@ void setup()
     Serial.println("Yuncun Station starting (USB serial)...");
     serialLine.reserve(2048);
     load_wifi_config();
-    if (wifi_has_creds) {
+    if (wifi_has_creds && wifi_enabled) {
+        delay(500);  // let the panel/battery rail settle before the radio burst
         if (connect_wifi_creds(wifi_ssid, wifi_password, 8000)) {
             wifi_mode = true;
             Serial.print("WIFI_OK ");
             Serial.println(WiFi.localIP());
+            reinit_display_after_power_dip();
         } else {
             Serial.println("WIFI_FAIL timeout");
         }

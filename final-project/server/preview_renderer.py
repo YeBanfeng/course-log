@@ -32,6 +32,7 @@ TRACK = (51, 74, 99)
 
 FONT_CJK = r"C:\Windows\Fonts\simhei.ttf"
 FONT_UI = r"C:\Windows\Fonts\segoeui.ttf"
+ASSET_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
 
 
 def _font(size, ui=False):
@@ -98,7 +99,50 @@ def _rect(d, x, y, w, h, fill, radius=0, outline=None, width=0):
         d.rectangle(box, fill=fill, outline=outline, width=width * S)
 
 
-def _weather_icon(d, code, x, y):
+_IMAGE_CACHE = {}
+
+
+def _bitmap_asset(name):
+    if name not in _IMAGE_CACHE:
+        _IMAGE_CACHE[name] = Image.open(os.path.join(ASSET_DIR, name)).convert("RGBA")
+    return _IMAGE_CACHE[name]
+
+
+def _weather_asset_name(code):
+    if code == 0:
+        return "weather_sun.png"
+    if code in (1, 2):
+        return "weather_partly.png"
+    if code in (3, 45, 48):
+        return "weather_cloud.png"
+    if (51 <= code <= 67) or (80 <= code <= 82):
+        return "weather_rain.png"
+    if (71 <= code <= 77) or (85 <= code <= 86):
+        return "weather_snow.png"
+    if code >= 95:
+        return "weather_storm.png"
+    return "weather_cloud.png"
+
+
+def _weather_icon(img, code, x, y):
+    """Use the exact 20x14 transparent icons shown on the board."""
+    icon = _bitmap_asset(_weather_asset_name(code)).resize((20 * S, 14 * S), Image.NEAREST)
+    img.paste(icon, (x * S, y * S), icon)
+
+
+def _link_icon(d, link, x, y):
+    """Draw the same Font Awesome WiFi/USB glyphs as LV_SYMBOL_WIFI/USB."""
+    glyph = "\uf1eb" if link == "wifi" else "\uf287"
+    color = (46, 158, 91) if link == "wifi" else (47, 107, 216)
+    try:
+        font_name = "fa-solid-900.ttf" if link == "wifi" else "fa-brands-400.ttf"
+        font = ImageFont.truetype(os.path.join(ASSET_DIR, font_name), 10 * S)
+        d.text((x * S, y * S), glyph, font=font, fill=color, anchor="la")
+    except Exception:
+        _text(d, x, y, "WiFi" if link == "wifi" else "USB", F8, color, "la")
+
+
+def _legacy_weather_icon(d, code, x, y):
     """Draw a small simple weather pictogram on the data-page header."""
     # sun behind cloud for partly cloudy
     if code == 0:
@@ -281,9 +325,10 @@ def render_preview(state, cover_bytes=None, page=None, wallpaper_bytes=None):
     _scroll_text(img, d, (67, 20, 56, 14), countdown, F12, countdown_color, (95, 20), "ma", phase)
 
     _scroll_text(img, d, (98, 3, 60, 15), "%s %s°C" % (weather.get("text", "天气"), weather.get("temp", 0)), F12, PRIMARY, (158, 3), "ra", phase)
-    _weather_icon(d, int(weather.get("code", -1) or -1), 126, 20)
-    # connection icon
-    _text(d, 146, 20, "USB", F8, 0x5B9BFF if state.get("lyrics", {}).get("source") else 0x9FB0C7, "la")
+    _weather_icon(img, wcode, 126, 20)
+    # connection icon mirrors the board icon: WiFi when the UI is on the
+    # wireless link, USB when the serial bridge is carrying the data.
+    _link_icon(d, "wifi" if state.get("link") == "wifi" else "usb", 148, 20)
 
     _text(d, 4, 37, "今日日程", F12, ACCENT)
     song = state.get("lyrics", {}).get("title") or "未连接"

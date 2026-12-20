@@ -9,3 +9,4 @@ server/lyrics/*.lrc
 .DS_Store
 Thumbs.db
 server/wallpaper_source.dat
+pc_gateway.log

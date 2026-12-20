@@ -21,6 +21,9 @@ import time
 import requests
 import serial
 
+HTTP = requests.Session()
+HTTP.trust_env = False  # localhost must never go through a system proxy
+
 
 def send_frame(ser, header, data):
     """Send a header and a 10KB image frame without overrunning the UART RX buffer."""
@@ -43,18 +46,21 @@ def main():
 
     base = args.url.split("/api/state")[0]
     print("serial bridge:", args.port, args.baud, "->", args.url, flush=True)
-    try:
-        ser = serial.Serial(
-            args.port,
-            args.baud,
-            timeout=0.15,
-            write_timeout=5.0,
-            dsrdtr=False,
-            rtscts=False,
-        )
-    except Exception as exc:
-        print("打开串口失败:", exc, file=sys.stderr)
-        sys.exit(1)
+    def open_serial():
+        try:
+            return serial.Serial(
+                args.port,
+                args.baud,
+                timeout=0.15,
+                write_timeout=5.0,
+                dsrdtr=False,
+                rtscts=False,
+            )
+        except Exception as exc:
+            print("打开串口失败:", exc, file=sys.stderr)
+            return None
+
+    ser = open_serial()
 
     stop = threading.Event()
     flags = {"force_cover": True, "force_wallpaper": True}
@@ -65,10 +71,13 @@ def main():
     def read_loop():
         buf = b""
         while not stop.is_set():
+            if ser is None:
+                time.sleep(0.2)
+                continue
             try:
                 data = ser.read(ser.in_waiting or 1)
             except Exception:
-                time.sleep(0.1)
+                time.sleep(0.2)
                 continue
             if not data:
                 continue
@@ -104,13 +113,13 @@ def main():
                         else:
                             evt = None
                         if evt is not None:
-                            requests.post(base + "/api/wifi/event", json=evt, timeout=2)
+                            HTTP.post(base + "/api/wifi/event", json=evt, timeout=2)
                     except Exception as exc:
                         print("wifi event failed:", exc, flush=True)
                 if line.startswith("PAGE:"):
                     try:
                         page = int(line[5:])
-                        requests.post(
+                        HTTP.post(
                             base + "/api/device-page",
                             json={"page": page},
                             timeout=2,
@@ -130,8 +139,16 @@ def main():
 
     try:
         while True:
+            if ser is None or not ser.is_open:
+                ser = open_serial()
+                if ser is None:
+                    time.sleep(1.0)
+                    continue
+                flags["force_cover"] = True
+                flags["force_wallpaper"] = True
+                print("serial bridge reconnected:", args.port, flush=True)
             try:
-                r = requests.get(args.url, timeout=3)
+                r = HTTP.get(args.url, timeout=10)
                 r.raise_for_status()
                 state = r.json()
                 payload = json.dumps(state, ensure_ascii=False, separators=(",", ":")) + "\n"
@@ -142,7 +159,7 @@ def main():
                 if cover_key != last_cover_key or cover_rev != last_cover_rev or flags["force_cover"]:
                     if cover_key:
                         try:
-                            cr = requests.get(
+                            cr = HTTP.get(
                                 base + "/api/cover.raw",
                                 params={"key": cover_key},
                                 timeout=12,
@@ -169,7 +186,7 @@ def main():
                 wallpaper_rev = state.get("wallpaper_rev")
                 if wallpaper_rev != last_wallpaper_rev or flags["force_wallpaper"]:
                     try:
-                        wr = requests.get(base + "/api/wallpaper.raw", timeout=12)
+                        wr = HTTP.get(base + "/api/wallpaper.raw", timeout=12)
                         if wr.status_code == 200 and len(wr.content) == 80 * 64 * 2:
                             header = ("WALLPAPER 80 64 %d\n" % len(wr.content)).encode("ascii")
                             send_frame(ser, header, wr.content)
@@ -184,7 +201,7 @@ def main():
                     flags["force_wallpaper"] = False
 
                 try:
-                    command_response = requests.get(base + "/api/device-command", timeout=2)
+                    command_response = HTTP.get(base + "/api/device-command", timeout=2)
                     if command_response.status_code == 200:
                         command = command_response.json()
                         command_line = json.dumps(command, ensure_ascii=False, separators=(",", ":")) + "\n"
@@ -204,8 +221,19 @@ def main():
                     ),
                     flush=True,
                 )
+            except requests.RequestException as exc:
+                print("state fetch failed:", exc, flush=True)
+                time.sleep(args.interval)
+                continue
             except Exception as exc:
                 print("send failed:", exc, flush=True)
+                try:
+                    ser.close()
+                except Exception:
+                    pass
+                ser = None
+                time.sleep(1.0)
+                continue
             time.sleep(args.interval)
     except KeyboardInterrupt:
         pass

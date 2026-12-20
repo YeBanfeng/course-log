@@ -24,6 +24,8 @@
   textarea { font-family: Consolas, monospace; font-size: 12px; }
   label.field { display: block; font-size: 13px; color: #344054; margin-top: 8px; }
   .inline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+  .wifi-toggle-row { flex-wrap: nowrap; }
+  .wifi-toggle-row button { flex: 1; margin-right: 0; white-space: nowrap; }
   .hint { font-size: 12px; color: #667085; }
   img.preview { display: block; width: 100%; max-width: 480px; margin: 0 auto 8px; border-radius: 8px; border: 1px solid #263244; background: #0e1726; image-rendering: auto; }
   @media (max-width: 800px) { .grid { grid-template-columns: 1fr; } }
@@ -84,7 +86,7 @@
 
       <div class="card">
         <h2>连接 WiFi</h2>
-        <p class="hint">首次配置需要 USB 串口连接；列表由板子扫描，只显示 2.4GHz WiFi。连接成功后，电脑和板子需要在同一个 WiFi 下才能无线控制。</p>
+        <p class="hint">首次配置需要 USB 串口连接；列表由板子扫描，只显示 2.4GHz WiFi。留空公网地址时使用电脑局域网 IP（需要同一 WiFi）；填写 HTTPS 公网地址后，板子只要有互联网即可，不需要和电脑连同一个 WiFi。</p>
         <div class="inline">
           <button id="btnWifiScan">扫描 2.4GHz WiFi</button>
         </div>
@@ -92,9 +94,17 @@
         <select id="wifiNetwork" size="5"></select>
         <label class="field">密码（开放网络可留空）</label>
         <input type="password" id="wifiPassword" autocomplete="off" placeholder="输入 WiFi 密码">
+        <label class="field">公网地址（可选，跨网络控制时填写）</label>
+        <input type="text" id="wifiRemoteBase" autocomplete="off" placeholder="https://xxxx.trycloudflare.com">
+        <p class="hint">留空使用电脑局域网地址；跨网络时填写指向本机 8788 端口（remote_gateway.py）的 HTTPS 隧道地址。板子只需要能访问互联网。</p>
         <div class="inline">
           <button id="btnWifiConnect" class="primary">连接 WiFi</button>
         </div>
+        <div class="inline wifi-toggle-row">
+          <button id="btnWifiOn">开启 WiFi</button>
+          <button id="btnWifiOff">断开 WiFi</button>
+        </div>
+        <p class="hint">断开后不再自动连接，重启后保持 USB 模式；WiFi 凭据会保留，可用“开启 WiFi”重新连接。</p>
         <div id="wifiStatus" class="wifi-status" role="status">尚未扫描 WiFi</div>
       </div>
     </div>
@@ -367,7 +377,31 @@ function renderWifi() {
     }
     wifiNetworkSignature = signature;
   }
+  const remote = $('wifiRemoteBase');
+  if (remote && document.activeElement !== remote && wifiState.remote_base) {
+    remote.value = wifiState.remote_base;
+  }
   setWifiStatus(wifiState.message || '尚未扫描 WiFi', wifiState.state);
+}
+
+async function enableWifi() {
+  setWifiStatus('正在开启 WiFi...', 'connecting');
+  try {
+    await fetchJson('/api/wifi/on', {method: 'POST'});
+    await loadWifi();
+  } catch (e) {
+    setWifiStatus('开启失败：' + e.message, 'failed');
+  }
+}
+
+async function disconnectWifi() {
+  setWifiStatus('正在断开 WiFi，切回 USB...', 'connecting');
+  try {
+    await fetchJson('/api/wifi/off', {method: 'POST'});
+    await loadWifi();
+  } catch (e) {
+    setWifiStatus('断开失败：' + e.message, 'failed');
+  }
 }
 
 async function loadWifi() {
@@ -400,7 +434,7 @@ async function connectWifi() {
     await fetchJson('/api/wifi/connect', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ssid, password})
+      body: JSON.stringify({ssid, password, api_base: ($('wifiRemoteBase') ? $('wifiRemoteBase').value.trim() : '')})
     });
     $('wifiPassword').value = '';
     await loadWifi();
@@ -418,6 +452,8 @@ $('btnSaveSchedule').onclick = saveSchedule;
 $('scheduleFile').onchange = scheduleFileChanged;
 $('btnWifiScan').onclick = scanWifi;
 $('btnWifiConnect').onclick = connectWifi;
+$('btnWifiOff').onclick = disconnectWifi;
+$('btnWifiOn').onclick = enableWifi;
 $('btnApplyAppearance').onclick = applyAppearance;
 loadAll();
 loadSchedule();

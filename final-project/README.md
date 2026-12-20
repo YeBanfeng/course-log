@@ -12,19 +12,6 @@
 的“电脑端服务 + ESP32 显示端”架构，显示部分改为适配 ST7735S，并把数据换成了
 课表、天气和歌词。
 
-### 团队成员与分工
-
-| 成员 | 分工 |
-|---|---|
-| **李顺凯** | 建模、3D 打印 |
-| **吴昊东** | 代码编写 |
-| **李秋瑛琦** | 代码编写 |
-| **李若水** | 全程兼顾 |
-
-期末项目由四位同学共同完成：李顺凯负责建模和 3D 打印，吴昊东和李秋瑛琦负责代码编写，李若水负责全程辅助。项目开始后，我们先一起商量要实现哪些功能、手头有哪些硬件可用，再根据各自擅长的部分分工。建模和代码编写同步推进，外壳做好后大家再一起检查屏幕位置、装配效果和显示内容。遇到问题时，我们会先说明自己遇到的情况，再一起讨论怎么改，这几版外壳和界面都是这样一点点调整出来的。
-
-![云村小站控制台](images/control_page.png)
-
 ## 当前显示
 
 ### 数据页（深色）
@@ -217,12 +204,12 @@ desk_radio/
 Windows / Python 3.9+：
 
 ```powershell
-cd server
+cd D:\DSH-Work\desk_radio\server
 python -m pip install -r requirements.txt
 python server.py
 ```
 
-启动后控制台会打印控制台地址：
+启动后控制台会打印控制台地址；当前使用的 IP 是 `10.106.139.236`：
 
 ```text
 API: http://<电脑IP>:8787/api/state
@@ -239,12 +226,12 @@ API: http://<电脑IP>:8787/api/state
 ### USB + WiFi 双模式（当前固件）
 
 固件开机先用 USB 串口作为配置和备用数据通道；在控制台“连接 WiFi”里扫描并选择 2.4GHz 网络后，板子会把凭据保存到 NVS 并直接 HTTP 轮询 `/api/state`、封面和壁纸。
-当前电脑的 `ZJU-WiFi` 是 5GHz，ESP32-S3 只能连接 2.4GHz；实际无线控制时电脑和板子需要处于同一个 2.4GHz 热点/路由器下。
+同一局域网控制时，电脑和板子需要处于同一个 WiFi；跨网络时使用下面的公网隧道网关。ESP32-S3 只能连接 2.4GHz，电脑可以连接任意网络。
 
 电脑端另开一个窗口：
 
 ```powershell
-cd server
+cd D:\DSH-Work\desk_radio\server
 python serial_bridge.py --port COM12
 ```
 
@@ -263,8 +250,24 @@ python serial_bridge.py --port COM12
 
 WiFi 连接入口在控制台左侧“连接 WiFi”：点“扫描 2.4GHz WiFi”，选择网络、输入密码、点“连接 WiFi”。
 状态会依次显示“正在扫描”“正在连接”“WiFi 连接成功，IP：…”。配置经 USB 串口下发给板子，成功后保存到 NVS；掉电重启会自动重连。
-`SWJTU-WiFi` 实测可连接并获取 IP；要真正无线回连电脑，电脑也必须连接同一个 2.4GHz 网络。
+`SWJTU-WiFi` 实测可连接并获取 IP；同一局域网时电脑和板子要在同一个 2.4GHz 网络，跨网络请用公网隧道。
 WiFi 模式拉取状态和图片失败时，串口桥仍然作为 USB 备用通道继续控制屏幕。
+
+- 控制台提供“断开 WiFi / 切回 USB”和“开启 WiFi（已保存网络）”：断开后关闭自动连接、保留 NVS 凭据，重启保持 USB；点“开启 WiFi”会用保存的网络重连。
+- 电池供电时 WiFi 发射瞬间可能让 ST7735 掉初始化而白屏。固件将 WiFi 发射功率降到 8.5dBm、启用 modem sleep、启动后延迟 500ms，并在 WiFi 连上后重新初始化 ST7735 并整屏重绘；若仍白屏，应检查电池/5V 供电的瞬态电流。
+- 串口桥的本地 HTTP 请求已绕过 Windows 系统代理；断线后自动重连，并在重连/设备重启时强制重发状态、封面和壁纸。
+
+### 跨网络访问（公网隧道）
+
+`pc_app.py` 会额外启动 `remote_gateway.py`（默认只监听 `127.0.0.1:8788`）。该网关只转发板子需要的 `/api/state`、封面、壁纸和页面上报，并要求板子携带自动生成的 `X-Device-Token`；控制台和 `/api/control` 仍留在本机 8787，不要把 8787 暴露出去。
+
+启动一个 HTTPS 隧道指向 **8788**，例如：
+
+```powershell
+cloudflared tunnel --url http://127.0.0.1:8788
+```
+
+把得到的 `https://...` 地址填到控制台 WiFi 卡片的“公网地址”里，再点连接/重新开启 WiFi。板子只需要能访问互联网，不再需要和电脑处于同一个 WiFi。远程地址必须使用 HTTPS，令牌会在 USB 下发配置时自动发给板子并存入 NVS。
 
 ### 接口
 
@@ -284,7 +287,8 @@ WiFi 模式拉取状态和图片失败时，串口桥仍然作为 USB 备用通�
 | GET | `/api/wifi/status` | 扫描结果、连接状态、IP |
 | POST | `/api/wifi/scan` | 让板子扫描 2.4GHz WiFi |
 | POST | `/api/wifi/connect` | 让板子连接 `{ssid,password}` |
-| POST | `/api/wifi/off` | 断开 WiFi，回到 USB 通道 |
+| POST | `/api/wifi/off` | 断开 WiFi，关闭自动连接并回到 USB 通道（保留凭据） |
+| POST | `/api/wifi/on` | 用保存的 WiFi 凭据重新开启无线连接 |
 | GET | `/api/device-command` | 串口桥读取待下发的设备命令 |
 | POST | `/api/wifi/event` | 串口桥回传扫描/连接事件 |
 | GET | `/api/schedule` | 当前每周课程表 |
@@ -348,7 +352,7 @@ BOOT 本地切页不会被服务器旧的 page 值立即覆盖。
 Arduino CLI：
 
 ```powershell
-cd <项目目录>
+cd D:\DSH-Work\desk_radio
 $cli = 'D:\Arduino\Arduino IDE\resources\app\lib\backend\resources\arduino-cli.exe'
 & $cli compile --fqbn "esp32:esp32:esp32s3:FlashMode=dio,FlashSize=16M,PartitionScheme=custom,PSRAM=opi" .\firmware\desk_radio
 & $cli upload -p COM12 --fqbn "esp32:esp32:esp32s3:FlashMode=dio,FlashSize=16M,PartitionScheme=custom,PSRAM=opi" .\firmware\desk_radio
@@ -356,11 +360,11 @@ $cli = 'D:\Arduino\Arduino IDE\resources\app\lib\backend\resources\arduino-cli.e
 
 依赖库：TFT_eSPI 2.5.43、LVGL 8.3.11、ArduinoJson 7.4.3、arduino-esp32 3.3.12。
 
-最近一次编译（含 WiFi、封面、壁纸、主页面天气背景、日程着色）：
+最近一次编译（含 WiFi、TLS、封面、壁纸、日程着色）：
 
 ```text
-Sketch uses 3435899 bytes of the custom 4MB APP partition.
-Global variables use 212676 bytes (64%) of dynamic memory, leaving 115004 bytes.
+Sketch uses 3526571 bytes of the custom 4MB APP partition.
+Global variables use 213196 bytes (65%) of dynamic memory, leaving 114484 bytes.
 ```
 
 封面和壁纸各占约 40KB 放大缓冲，合计约 80KB；桌面投影端不占用 ESP32 资源。
@@ -368,7 +372,7 @@ Global variables use 212676 bytes (64%) of dynamic memory, leaving 115004 bytes.
 
 ## 已知限制
 
-- ESP32-S3 只支持 2.4GHz；5GHz 校园网或开启 AP 隔离的网络不能作为无线回连通道。
+- `ZJU-WiFi` 是 5GHz，ESP32-S3 只能连接 2.4GHz；无线控制需要电脑和板子处于同一个 2.4GHz 网络。
   当前已实现 USB 配置 + WiFi 运行 + USB 备用回退，并实测 `SWJTU-WiFi` 连接成功。
 - 已通过实物屏幕验证：数据页、歌词氛围页、封面背景、BOOT 切页、控制台远程切页、
   课程+教室显示、日程/倒计时按状态着色、拖动进度后的同步；WiFi 扫描和连接成功提示已实测。
@@ -383,7 +387,7 @@ Global variables use 212676 bytes (64%) of dynamic memory, leaving 115004 bytes.
 - 控制台是局域网无鉴权页面，只建议在本地演示网络使用。
 - 课程表解析支持常见的逐行文本、CSV/制表符、Markdown 表格和按星期分列的课表网格；
   识别结果会先显示在可编辑 JSON 中，保存前可以校正。
-- 电脑端投影是按当前状态渲染的预览，不是 TFT 屏幕回读；页面布局与固件一致。
+- 电脑端投影是按当前状态渲染的预览，不是 TFT 屏幕回读；天气图标使用和板子相同的 20×14 透明图标，连接方式使用相同的 WiFi/USB 符号。
 
 ## 后续可做
 

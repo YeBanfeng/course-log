@@ -33,18 +33,26 @@ def healthy(timeout=1.5):
         return False
 
 
-def bridge_running():
+def process_running(script_name):
     try:
         import psutil
 
         for p in psutil.process_iter(["name", "cmdline"]):
             name = (p.info.get("name") or "").lower()
             cmd = " ".join(p.info.get("cmdline") or [])
-            if name in ("python.exe", "pythonw.exe") and "serial_bridge.py" in cmd:
+            if name in ("python.exe", "pythonw.exe") and script_name in cmd:
                 return True
     except Exception:
         pass
     return False
+
+
+def bridge_running():
+    return process_running("serial_bridge.py")
+
+
+def gateway_running():
+    return process_running("remote_gateway.py")
 
 
 def hidden_popen(args, log_name):
@@ -72,6 +80,12 @@ def start_bridge():
     if bridge_running():
         return
     hidden_popen([sys.executable, "serial_bridge.py", "--port", "COM12"], "pc_bridge.log")
+
+
+def start_gateway():
+    if gateway_running():
+        return
+    hidden_popen([sys.executable, "remote_gateway.py"], "pc_gateway.log")
 
 
 def find_edge():
@@ -115,6 +129,7 @@ def main():
             if healthy(timeout=1.0):
                 break
             time.sleep(0.5)
+    start_gateway()
     start_bridge()
 
     if healthy() and not no_open and not services_only:
