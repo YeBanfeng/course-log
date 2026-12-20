@@ -111,6 +111,11 @@ static lv_obj_t *make_label(lv_obj_t *parent, const char *text,
     lv_obj_set_style_text_color(l, lv_color_hex(color), 0);
     lv_obj_set_pos(l, x, y);
     lv_obj_set_size(l, w, h);
+    if (mode == LV_LABEL_LONG_DOT) {
+        // Ellipsis labels become marquee labels. LVGL only scrolls when the
+        // text is actually wider than the label box.
+        mode = LV_LABEL_LONG_SCROLL_CIRCULAR;
+    }
     lv_label_set_long_mode(l, mode);
     return l;
 }
@@ -146,6 +151,10 @@ static lv_obj_t *make_blob(lv_obj_t *parent, int x, int y, int w, int h,
 
 static void set_text(lv_obj_t *label, const String &text)
 {
+    const char *current = lv_label_get_text(label);
+    if (current != NULL && strcmp(current, text.c_str()) == 0) {
+        return;
+    }
     lv_label_set_text(label, text.c_str());
 }
 

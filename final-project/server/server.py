@@ -30,6 +30,9 @@ from io import BytesIO
 import requests
 from flask import Flask, Response, jsonify, request
 
+_HTTP = requests.Session()
+_HTTP.trust_env = False  # ignore the local FlClash/system proxy
+
 try:
     from elog_watcher import CloudMusicElog
     ELOG_AVAILABLE = True
@@ -385,7 +388,7 @@ def fetch_weather():
     }
     data = None
     try:
-        r = requests.get(
+        r = _HTTP.get(
             "https://api.open-meteo.com/v1/forecast",
             params=params,
             timeout=8,
@@ -571,7 +574,7 @@ def artist_overlap(a, b):
 
 def search_netease(title, artist):
     query = f"{title} {artist}".strip()
-    r = requests.get(
+    r = _HTTP.get(
         "https://music.163.com/api/search/get/web",
         params={"s": query, "type": 1, "offset": 0, "total": "true", "limit": 10},
         headers=HEADERS,
@@ -634,7 +637,7 @@ def song_detail(song_id):
         return SONG_DETAIL_CACHE[song_id]
     detail = None
     try:
-        r = requests.get(
+        r = _HTTP.get(
             "https://music.163.com/api/song/detail",
             params={"ids": f"[{song_id}]"},
             headers=HEADERS,
@@ -684,7 +687,7 @@ def cover_raw(song_id):
     if not url:
         return None
     try:
-        r = requests.get(url, headers=HEADERS, timeout=10)
+        r = _HTTP.get(url, headers=HEADERS, timeout=10)
         r.raise_for_status()
         img = Image.open(BytesIO(r.content)).convert("RGB")
         img = ImageOps.fit(img, (80, 64), method=Image.LANCZOS, centering=(0.5, 0.5))
@@ -785,7 +788,7 @@ def lrclib_lookup(title, artist, duration_hint=0.0):
     results = []
     for params in attempts:
         try:
-            r = requests.get("https://lrclib.net/api/search", params=params, headers=headers, timeout=10)
+            r = _HTTP.get("https://lrclib.net/api/search", params=params, headers=headers, timeout=10)
             r.raise_for_status()
             data = r.json()
             if isinstance(data, list):
@@ -869,7 +872,7 @@ def get_lyrics(title, artist, duration_hint=0.0):
                     duration = float(song.get("duration", 0)) / 1000.0
                 except Exception:
                     duration = 0.0
-                r = requests.get(
+                r = _HTTP.get(
                     "https://music.163.com/api/song/lyric",
                     params={"id": song_id, "lv": 1, "kv": 1, "tv": -1},
                     headers=HEADERS,
