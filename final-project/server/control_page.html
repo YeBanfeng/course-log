@@ -15,7 +15,12 @@
   button { border: 1px solid #c7d2fe; background: #eef2ff; color: #1e3a8a; border-radius: 7px; padding: 8px 14px; cursor: pointer; margin-right: 8px; }
   button.primary { background: #2f6bd8; border-color: #2f6bd8; color: #fff; }
   button.active { background: #2f6bd8; color: #fff; border-color: #2f6bd8; }
-  input[type=text], input[type=number], textarea { width: 100%; box-sizing: border-box; border: 1px solid #d0d5dd; border-radius: 6px; padding: 7px 9px; margin: 4px 0 10px; }
+  input[type=text], input[type=number], input[type=password], select, textarea { width: 100%; box-sizing: border-box; border: 1px solid #d0d5dd; border-radius: 6px; padding: 7px 9px; margin: 4px 0 10px; background: #fff; }
+  input[type=range] { width: 100%; margin: 2px 0 8px; }
+  .wifi-status { font-size: 13px; line-height: 1.5; margin-top: 6px; padding: 8px 10px; border-radius: 7px; background: #f8fafc; color: #475467; border: 1px solid #e4e7ec; }
+  .wifi-status.connecting { color: #92400e; background: #fffbeb; border-color: #fde68a; }
+  .wifi-status.connected { color: #166534; background: #f0fdf4; border-color: #bbf7d0; }
+  .wifi-status.failed { color: #991b1b; background: #fef2f2; border-color: #fecaca; }
   textarea { font-family: Consolas, monospace; font-size: 12px; }
   label.field { display: block; font-size: 13px; color: #344054; margin-top: 8px; }
   .inline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
@@ -48,11 +53,49 @@
       </div>
 
       <div class="card">
+        <h2>壁纸亮度与虚化</h2>
+        <p class="hint">“氛围页”指歌词页的专辑封面背景；修改后会同步到板子和电脑端投影。也可以直接调用 <code>GET/POST /api/appearance</code>。</p>
+
+        <label class="field">主页壁纸亮度 <span id="mainBrightnessVal" class="muted"></span></label>
+        <input type="range" id="mainBrightness" min="0.05" max="1.5" step="0.01">
+
+        <label class="field">主页壁纸虚化 <span id="mainBlurVal" class="muted"></span></label>
+        <input type="range" id="mainBlur" min="0" max="6" step="0.1">
+
+        <label class="field">氛围页封面亮度 <span id="ambianceBrightnessVal" class="muted"></span></label>
+        <input type="range" id="ambianceBrightness" min="0.05" max="1.5" step="0.01">
+
+        <label class="field">氛围页封面虚化 <span id="ambianceBlurVal" class="muted"></span></label>
+        <input type="range" id="ambianceBlur" min="0" max="6" step="0.1">
+
+        <div class="inline">
+          <button id="btnApplyAppearance" class="primary">应用</button>
+          <span id="appearanceStatus" class="muted"></span>
+        </div>
+      </div>
+
+      <div class="card">
         <h2>切换页面</h2>
         <button id="btnData">数据页</button>
         <button id="btnAmbiance">歌词氛围页</button>
         <span id="pageNow" class="muted"></span>
         <p class="hint">页面切换后固件下一次轮询会自动生效；板载 BOOT 键也可以本地切换。</p>
+      </div>
+
+      <div class="card">
+        <h2>连接 WiFi</h2>
+        <p class="hint">首次配置需要 USB 串口连接；列表由板子扫描，只显示 2.4GHz WiFi。连接成功后，电脑和板子需要在同一个 WiFi 下才能无线控制。</p>
+        <div class="inline">
+          <button id="btnWifiScan">扫描 2.4GHz WiFi</button>
+        </div>
+        <label class="field">选择 WiFi</label>
+        <select id="wifiNetwork" size="5"></select>
+        <label class="field">密码（开放网络可留空）</label>
+        <input type="password" id="wifiPassword" autocomplete="off" placeholder="输入 WiFi 密码">
+        <div class="inline">
+          <button id="btnWifiConnect" class="primary">连接 WiFi</button>
+        </div>
+        <div id="wifiStatus" class="wifi-status" role="status">尚未扫描 WiFi</div>
       </div>
     </div>
 
@@ -118,6 +161,58 @@ async function loadAll() {
     state = await fetchJson('/api/state');
     renderState();
   } catch (e) {}
+}
+
+function showAppearanceValues(appearance) {
+  if (!appearance) return;
+  for (const section of ['main', 'ambiance']) {
+    const item = appearance[section] || {};
+    const brightness = Number(item.brightness ?? 0);
+    const blur = Number(item.blur ?? 0);
+    const b = $(section + 'Brightness');
+    const z = $(section + 'Blur');
+    if (b) {
+      b.value = brightness;
+      $(section + 'BrightnessVal').textContent = brightness.toFixed(2);
+    }
+    if (z) {
+      z.value = blur;
+      $(section + 'BlurVal').textContent = blur.toFixed(1);
+    }
+  }
+}
+
+async function loadAppearance() {
+  try {
+    const result = await fetchJson('/api/appearance');
+    showAppearanceValues(result.appearance);
+  } catch (e) {}
+}
+
+async function applyAppearance() {
+  const payload = {
+    main: {
+      brightness: Number($('mainBrightness').value),
+      blur: Number($('mainBlur').value)
+    },
+    ambiance: {
+      brightness: Number($('ambianceBrightness').value),
+      blur: Number($('ambianceBlur').value)
+    }
+  };
+  $('appearanceStatus').textContent = '应用中...';
+  try {
+    const result = await fetchJson('/api/appearance', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload)
+    });
+    showAppearanceValues(result.appearance);
+    $('appearanceStatus').textContent = '已应用';
+    await loadAll();
+  } catch (e) {
+    $('appearanceStatus').textContent = '应用失败：' + e.message;
+  }
 }
 
 async function setPage(p) {
@@ -237,6 +332,83 @@ async function loadSchedule() {
   } catch (e) {}
 }
 
+let wifiState = null;
+let wifiNetworkSignature = '';
+
+function setWifiStatus(text, state) {
+  const el = $('wifiStatus');
+  if (!el) return;
+  el.textContent = text;
+  el.className = 'wifi-status' + (state ? ' ' + state : '');
+}
+
+function renderWifi() {
+  if (!wifiState) return;
+  const networks = wifiState.networks || [];
+  const signature = (wifiState.state || '') + '|' + networks.map(n => n.ssid + ':' + n.rssi).join('|');
+  const select = $('wifiNetwork');
+  if (select && signature !== wifiNetworkSignature) {
+    const previous = select.value;
+    select.innerHTML = '';
+    if (!networks.length) {
+      const opt = document.createElement('option');
+      opt.textContent = wifiState.state === 'scanning' ? '正在扫描...' : '未发现 2.4GHz WiFi';
+      opt.disabled = true;
+      select.appendChild(opt);
+    } else {
+      for (const n of networks) {
+        const opt = document.createElement('option');
+        opt.value = n.ssid;
+        const lock = Number(n.auth || 0) ? '🔒 ' : '';
+        opt.textContent = lock + n.ssid + '  ·  ' + n.rssi + ' dBm';
+        select.appendChild(opt);
+      }
+      if (previous && [...select.options].some(o => o.value === previous)) select.value = previous;
+    }
+    wifiNetworkSignature = signature;
+  }
+  setWifiStatus(wifiState.message || '尚未扫描 WiFi', wifiState.state);
+}
+
+async function loadWifi() {
+  try {
+    wifiState = await fetchJson('/api/wifi/status');
+    renderWifi();
+  } catch (e) {}
+}
+
+async function scanWifi() {
+  setWifiStatus('正在扫描 WiFi...', 'connecting');
+  try {
+    await fetchJson('/api/wifi/scan', {method: 'POST'});
+    await loadWifi();
+  } catch (e) {
+    setWifiStatus('扫描失败：' + e.message, 'failed');
+  }
+}
+
+async function connectWifi() {
+  const select = $('wifiNetwork');
+  const ssid = select ? select.value : '';
+  if (!ssid) {
+    setWifiStatus('请先扫描并选择一个 WiFi', 'failed');
+    return;
+  }
+  const password = $('wifiPassword').value || '';
+  setWifiStatus('正在连接 WiFi：' + ssid + '...', 'connecting');
+  try {
+    await fetchJson('/api/wifi/connect', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ssid, password})
+    });
+    $('wifiPassword').value = '';
+    await loadWifi();
+  } catch (e) {
+    setWifiStatus('连接失败：' + e.message, 'failed');
+  }
+}
+
 $('btnData').onclick = () => setPage(0);
 $('btnAmbiance').onclick = () => setPage(1);
 $('btnWallpaper').onclick = uploadWallpaper;
@@ -244,8 +416,12 @@ $('btnWallpaperClear').onclick = clearWallpaper;
 $('btnParseSchedule').onclick = parseSchedule;
 $('btnSaveSchedule').onclick = saveSchedule;
 $('scheduleFile').onchange = scheduleFileChanged;
+$('btnWifiScan').onclick = scanWifi;
+$('btnWifiConnect').onclick = connectWifi;
+$('btnApplyAppearance').onclick = applyAppearance;
 loadAll();
 loadSchedule();
+loadWifi();
 setInterval(async () => {
   try {
     state = await fetchJson('/api/state');
@@ -255,6 +431,18 @@ setInterval(async () => {
 // The firmware marquee labels are mirrored in the PC projection. Refresh the
 // rendered frame faster than the state so long lines visibly scroll.
 setInterval(refreshPreview, 150);
+setInterval(loadWifi, 1000);
+for (const section of ['main', 'ambiance']) {
+  for (const field of ['Brightness', 'Blur']) {
+    const input = $(section + field);
+    if (!input) continue;
+    input.addEventListener('input', () => {
+      $(section + field + 'Val').textContent =
+        Number(input.value).toFixed(field === 'Brightness' ? 2 : 1);
+    });
+  }
+}
+loadAppearance();
 </script>
 </body>
 </html>

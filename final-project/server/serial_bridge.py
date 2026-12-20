@@ -59,6 +59,7 @@ def main():
     stop = threading.Event()
     flags = {"force_cover": True, "force_wallpaper": True}
     last_cover_key = None
+    last_cover_rev = None
     last_wallpaper_rev = None
 
     def read_loop():
@@ -77,6 +78,35 @@ def main():
                 line = raw.decode("utf-8", "replace").strip()
                 if not line:
                     continue
+                if line.startswith("WIFI_"):
+                    try:
+                        if line == "WIFI_SCAN_BEGIN":
+                            evt = {"event": "scan_begin"}
+                        elif line == "WIFI_SCAN_END":
+                            evt = {"event": "scan_end"}
+                        elif line.startswith("WIFI_NET "):
+                            parts = line[9:].split(" ", 2)
+                            if len(parts) == 3:
+                                evt = {
+                                    "event": "network",
+                                    "rssi": int(parts[0]),
+                                    "auth": int(parts[1]),
+                                    "ssid": parts[2],
+                                }
+                            else:
+                                evt = None
+                        elif line.startswith("WIFI_CONNECTING "):
+                            evt = {"event": "connecting", "ssid": line[16:]}
+                        elif line.startswith("WIFI_OK "):
+                            evt = {"event": "connected", "ip": line[8:]}
+                        elif line.startswith("WIFI_FAIL"):
+                            evt = {"event": "failed", "reason": line[9:].strip() or "unknown"}
+                        else:
+                            evt = None
+                        if evt is not None:
+                            requests.post(base + "/api/wifi/event", json=evt, timeout=2)
+                    except Exception as exc:
+                        print("wifi event failed:", exc, flush=True)
                 if line.startswith("PAGE:"):
                     try:
                         page = int(line[5:])
@@ -108,7 +138,8 @@ def main():
                 ser.write(payload.encode("utf-8"))
 
                 cover_key = (state.get("lyrics") or {}).get("cover_key", "") or ""
-                if cover_key != last_cover_key or flags["force_cover"]:
+                cover_rev = state.get("cover_rev", 0)
+                if cover_key != last_cover_key or cover_rev != last_cover_rev or flags["force_cover"]:
                     if cover_key:
                         try:
                             cr = requests.get(
@@ -121,15 +152,18 @@ def main():
                                 send_frame(ser, header, cr.content)
                                 print("sent cover %d bytes" % len(cr.content), flush=True)
                                 last_cover_key = cover_key
+                                last_cover_rev = cover_rev
                             else:
                                 ser.write(b"COVER 0 0 0\n")
                                 last_cover_key = ""
+                                last_cover_rev = cover_rev
                                 print("cover unavailable for", cover_key, flush=True)
                         except Exception as exc:
                             print("cover fetch failed:", exc, flush=True)
                     else:
                         ser.write(b"COVER 0 0 0\n")
                         last_cover_key = ""
+                        last_cover_rev = cover_rev
                     flags["force_cover"] = False
 
                 wallpaper_rev = state.get("wallpaper_rev")
@@ -148,6 +182,16 @@ def main():
                     except Exception as exc:
                         print("wallpaper fetch failed:", exc, flush=True)
                     flags["force_wallpaper"] = False
+
+                try:
+                    command_response = requests.get(base + "/api/device-command", timeout=2)
+                    if command_response.status_code == 200:
+                        command = command_response.json()
+                        command_line = json.dumps(command, ensure_ascii=False, separators=(",", ":")) + "\n"
+                        ser.write(command_line.encode("utf-8"))
+                        print("sent device command:", command.get("cmd", "?"), flush=True)
+                except Exception:
+                    pass
 
                 print(
                     "sent %d bytes page=%s rev=%s lyrics=%s cover=%s"

@@ -75,6 +75,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
 CONTROL_PATH = os.path.join(BASE_DIR, "control.json")
 WALLPAPER_PATH = os.path.join(BASE_DIR, "wallpaper.raw")
+WALLPAPER_SOURCE_PATH = os.path.join(BASE_DIR, "wallpaper_source.dat")
 WEEKDAY_CN = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
 
 WMO_TEXT = {
@@ -136,6 +137,11 @@ CONTROL_DEFAULT = {
     "page": 0,
     "page_rev": 0,
     "wallpaper_rev": 0,
+    "cover_rev": 0,
+    "appearance": {
+        "main": {"brightness": 0.48, "blur": 1.2},
+        "ambiance": {"brightness": 0.52, "blur": 1.6},
+    },
     "week": None,
     "weather_override": {
         "enabled": False,
@@ -169,12 +175,23 @@ def load_control():
         try:
             with open(CONTROL_PATH, "r", encoding="utf-8") as f:
                 saved = json.load(f)
-            for key in ("page", "page_rev", "week", "wallpaper_rev"):
+            for key in ("page", "page_rev", "week", "wallpaper_rev", "cover_rev"):
                 if key in saved:
                     control[key] = saved[key]
             for key in ("weather_override", "lyrics_override", "schedule_override"):
                 if isinstance(saved.get(key), dict):
                     control[key].update(saved[key])
+            saved_appearance = saved.get("appearance")
+            if isinstance(saved_appearance, dict):
+                for section in ("main", "ambiance"):
+                    item = saved_appearance.get(section)
+                    if isinstance(item, dict):
+                        try:
+                            brightness = max(0.05, min(1.5, float(item.get("brightness", control["appearance"][section]["brightness"]))))
+                            blur = max(0.0, min(6.0, float(item.get("blur", control["appearance"][section]["blur"]))))
+                            control["appearance"][section] = {"brightness": brightness, "blur": blur}
+                        except Exception:
+                            pass
         except Exception:
             pass
     if control.get("week") is None:
@@ -191,10 +208,28 @@ def load_control():
         control["wallpaper_rev"] = int(control.get("wallpaper_rev", 0))
     except Exception:
         control["wallpaper_rev"] = 0
+    try:
+        control["cover_rev"] = int(control.get("cover_rev", 0))
+    except Exception:
+        control["cover_rev"] = 0
     return control
 
 
 CONTROL = load_control()
+
+
+def appearance_for(page):
+    with CONTROL_LOCK:
+        item = copy.deepcopy((CONTROL.get("appearance") or {}).get(page, {}))
+    if page == "main":
+        return {
+            "brightness": max(0.05, min(1.5, float(item.get("brightness", 0.48)))),
+            "blur": max(0.0, min(6.0, float(item.get("blur", 1.2)))),
+        }
+    return {
+        "brightness": max(0.05, min(1.5, float(item.get("brightness", 0.52)))),
+        "blur": max(0.0, min(6.0, float(item.get("blur", 1.6)))),
+    }
 
 
 def save_control():
@@ -218,6 +253,17 @@ MEDIA = {
 }
 MEDIA_ERROR = "" if HAS_WINSDK else f"winsdk 不可用: {WINSDK_ERROR}"
 ELOG_WATCHER = None
+
+WIFI_LOCK = threading.Lock()
+WIFI_STATE = {
+    "state": "idle",
+    "message": "尚未扫描 WiFi",
+    "networks": [],
+    "ip": "",
+    "ssid": "",
+}
+DEVICE_COMMAND_LOCK = threading.Lock()
+DEVICE_COMMAND = None
 
 LYRIC_CACHE = {}          # key -> {"id": ..., "lines": [(sec, text)], "duration": ..., "raw": ...}
 LYRIC_FAIL = {}           # key -> next retry unix time
@@ -691,8 +737,9 @@ def cover_raw(song_id):
         r.raise_for_status()
         img = Image.open(BytesIO(r.content)).convert("RGB")
         img = ImageOps.fit(img, (80, 64), method=Image.LANCZOS, centering=(0.5, 0.5))
-        img = img.filter(ImageFilter.GaussianBlur(1.6))
-        img = ImageEnhance.Brightness(img).enhance(0.52)
+        app = appearance_for("ambiance")
+        img = img.filter(ImageFilter.GaussianBlur(float(app.get("blur", 1.6))))
+        img = ImageEnhance.Brightness(img).enhance(float(app.get("brightness", 0.52)))
         raw = bytearray()
         for red, green, blue in img.getdata():
             rgb565 = ((red >> 3) << 11) | ((green >> 2) << 5) | (blue >> 3)
@@ -716,14 +763,46 @@ def read_wallpaper_raw():
     return None
 
 
-def process_wallpaper(data):
+def read_wallpaper_source():
+    try:
+        with open(WALLPAPER_SOURCE_PATH, "rb") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def wallpaper_source_from_raw():
+    raw = read_wallpaper_raw()
+    if not HAS_PIL or not raw:
+        return None
+    try:
+        img = Image.new("RGB", (80, 64))
+        pixels = []
+        for i in range(0, len(raw), 2):
+            value = raw[i] | (raw[i + 1] << 8)
+            pixels.append((((value >> 11) & 31) << 3,
+                           ((value >> 5) & 63) << 2,
+                           (value & 31) << 3))
+        img.putdata(pixels)
+        out = BytesIO()
+        img.save(out, format="PNG")
+        data = out.getvalue()
+        with open(WALLPAPER_SOURCE_PATH, "wb") as f:
+            f.write(data)
+        return data
+    except Exception:
+        return None
+
+
+def process_wallpaper(data, appearance=None):
     if not HAS_PIL or not data:
         return None
+    app = appearance or appearance_for("main")
     try:
         img = Image.open(BytesIO(data)).convert("RGB")
         img = ImageOps.fit(img, (80, 64), method=Image.LANCZOS, centering=(0.5, 0.5))
-        img = img.filter(ImageFilter.GaussianBlur(1.2))
-        img = ImageEnhance.Brightness(img).enhance(0.48)
+        img = img.filter(ImageFilter.GaussianBlur(float(app.get("blur", 1.2))))
+        img = ImageEnhance.Brightness(img).enhance(float(app.get("brightness", 0.48)))
         out = bytearray()
         for red, green, blue in img.getdata():
             rgb565 = ((red >> 3) << 11) | ((green >> 2) << 5) | (blue >> 3)
@@ -1030,6 +1109,7 @@ def build_state():
         "page": int(control.get("page", 0)),
         "page_rev": int(control.get("page_rev", 0)),
         "wallpaper_rev": int(control.get("wallpaper_rev", 0)),
+        "cover_rev": int(control.get("cover_rev", 0)),
         "has_wallpaper": read_wallpaper_raw() is not None,
         "week": int(week) if week is not None else 0,
         "next_in_min": int(next_in_min or 0),
@@ -1085,10 +1165,11 @@ def api_wallpaper_raw():
 @app.route("/api/wallpaper", methods=["POST", "DELETE"])
 def api_wallpaper():
     if request.method == "DELETE":
-        try:
-            os.remove(WALLPAPER_PATH)
-        except OSError:
-            pass
+        for path in (WALLPAPER_PATH, WALLPAPER_SOURCE_PATH):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
         with CONTROL_LOCK:
             CONTROL["wallpaper_rev"] = int(CONTROL.get("wallpaper_rev", 0)) + 1
             rev = CONTROL["wallpaper_rev"]
@@ -1097,9 +1178,12 @@ def api_wallpaper():
     upload = request.files.get("file")
     if upload is None:
         return jsonify({"ok": False, "error": "no file"}), 400
-    raw = process_wallpaper(upload.read())
+    source = upload.read()
+    raw = process_wallpaper(source)
     if not raw:
         return jsonify({"ok": False, "error": "图片无法处理"}), 400
+    with open(WALLPAPER_SOURCE_PATH, "wb") as f:
+        f.write(source)
     with open(WALLPAPER_PATH, "wb") as f:
         f.write(raw)
     with CONTROL_LOCK:
@@ -1196,6 +1280,221 @@ def api_control():
         return jsonify({"ok": False, "error": error}), 400
     with CONTROL_LOCK:
         return jsonify({"ok": True, "control": copy.deepcopy(CONTROL)})
+
+
+APPEARANCE_RANGES = {
+    "brightness": (0.05, 1.5),
+    "blur": (0.0, 6.0),
+}
+
+
+def _clamp_setting(field, value):
+    low, high = APPEARANCE_RANGES[field]
+    try:
+        value = float(value)
+    except Exception:
+        return None
+    return max(low, min(high, value))
+
+
+@app.route("/api/appearance", methods=["GET", "POST"])
+def api_appearance():
+    if request.method == "GET":
+        with CONTROL_LOCK:
+            current = copy.deepcopy(CONTROL.get("appearance", {}))
+        return jsonify({"ok": True, "appearance": current, "ranges": APPEARANCE_RANGES})
+
+    payload = request.get_json(silent=True) or {}
+    updates = {}
+    # Accept {main:{brightness,blur}, ambiance:{...}} and the shorthand
+    # {page:"main", brightness:..., blur:...}.
+    for section in ("main", "ambiance"):
+        item = payload.get(section)
+        if isinstance(item, dict):
+            updates.setdefault(section, {}).update(item)
+    page = payload.get("page")
+    if page in ("main", "ambiance"):
+        updates.setdefault(page, {})
+        for field in ("brightness", "blur"):
+            if field in payload:
+                updates[page][field] = payload[field]
+    if not updates:
+        return jsonify({"ok": False, "error": "nothing to update"}), 400
+
+    changed = {}
+    with CONTROL_LOCK:
+        appearance = CONTROL.setdefault("appearance", {})
+        for section, fields in updates.items():
+            current = appearance.setdefault(section, {})
+            changed_section = False
+            for field in ("brightness", "blur"):
+                if field not in fields:
+                    continue
+                value = _clamp_setting(field, fields[field])
+                if value is None:
+                    continue
+                if abs(float(current.get(field, -1)) - value) > 1e-6:
+                    current[field] = value
+                    changed_section = True
+            if changed_section:
+                changed[section] = True
+        save_control()
+
+    if changed.get("main"):
+        source = read_wallpaper_source()
+        if source is None:
+            source = wallpaper_source_from_raw()
+        if source:
+            raw = process_wallpaper(source, appearance_for("main"))
+            if raw:
+                with open(WALLPAPER_PATH, "wb") as f:
+                    f.write(raw)
+        with CONTROL_LOCK:
+            CONTROL["wallpaper_rev"] = int(CONTROL.get("wallpaper_rev", 0)) + 1
+            save_control()
+
+    if changed.get("ambiance"):
+        COVER_RAW_CACHE.clear()
+        with CONTROL_LOCK:
+            CONTROL["cover_rev"] = int(CONTROL.get("cover_rev", 0)) + 1
+            save_control()
+
+    with CONTROL_LOCK:
+        current = copy.deepcopy(CONTROL.get("appearance", {}))
+    return jsonify({"ok": True, "appearance": current, "changed": changed})
+
+
+@app.route("/api/wifi/status", methods=["GET"])
+def api_wifi_status():
+    with WIFI_LOCK:
+        return jsonify({"ok": True, **WIFI_STATE})
+
+
+@app.route("/api/wifi/scan", methods=["POST"])
+def api_wifi_scan():
+    global DEVICE_COMMAND
+    with WIFI_LOCK:
+        WIFI_STATE.update({
+            "state": "scanning",
+            "message": "正在扫描 WiFi...",
+            "networks": [],
+        })
+    with DEVICE_COMMAND_LOCK:
+        DEVICE_COMMAND = {"cmd": "wifi_scan"}
+    return jsonify({"ok": True})
+
+
+@app.route("/api/wifi/off", methods=["POST"])
+def api_wifi_off():
+    global DEVICE_COMMAND
+    with WIFI_LOCK:
+        WIFI_STATE.update({
+            "state": "idle",
+            "message": "已断开 WiFi，使用 USB 连接",
+            "ip": "",
+            "ssid": "",
+            "networks": WIFI_STATE.get("networks", []),
+        })
+    with DEVICE_COMMAND_LOCK:
+        DEVICE_COMMAND = {"cmd": "wifi_off"}
+    return jsonify({"ok": True})
+
+
+@app.route("/api/wifi/connect", methods=["POST"])
+def api_wifi_connect():
+    global DEVICE_COMMAND
+    payload = request.get_json(silent=True) or {}
+    ssid = str(payload.get("ssid", "")).strip()
+    password = str(payload.get("password", ""))
+    if not ssid:
+        return jsonify({"ok": False, "error": "请选择 WiFi"}), 400
+    api_base = "http://%s:%s" % (local_ip(), CONFIG["port"])
+    with WIFI_LOCK:
+        WIFI_STATE.update({
+            "state": "connecting",
+            "message": "正在连接 WiFi：%s..." % ssid,
+            "ssid": ssid,
+            "networks": WIFI_STATE.get("networks", []),
+        })
+    command = {
+        "cmd": "wifi_connect",
+        "ssid": ssid,
+        "password": password,
+        "api_base": api_base,
+    }
+    with DEVICE_COMMAND_LOCK:
+        DEVICE_COMMAND = command
+    return jsonify({"ok": True, "api_base": api_base})
+
+
+@app.route("/api/device-command", methods=["GET"])
+def api_device_command():
+    global DEVICE_COMMAND
+    with DEVICE_COMMAND_LOCK:
+        command = DEVICE_COMMAND
+        DEVICE_COMMAND = None
+    if not command:
+        return Response(status=204)
+    return jsonify(command)
+
+
+@app.route("/api/wifi/event", methods=["POST"])
+def api_wifi_event():
+    payload = request.get_json(silent=True) or {}
+    event = str(payload.get("event", ""))
+    with WIFI_LOCK:
+        if event == "scan_begin":
+            WIFI_STATE.update({
+                "state": "scanning",
+                "message": "正在扫描 WiFi...",
+                "networks": [],
+            })
+        elif event == "network":
+            ssid = str(payload.get("ssid", "")).strip()
+            if ssid:
+                try:
+                    rssi = int(payload.get("rssi", -100))
+                except Exception:
+                    rssi = -100
+                networks = list(WIFI_STATE.get("networks", []))
+                for item in networks:
+                    if item.get("ssid") == ssid:
+                        if rssi > int(item.get("rssi", -100)):
+                            item["rssi"] = rssi
+                            item["auth"] = int(payload.get("auth", 0) or 0)
+                        break
+                else:
+                    networks.append({
+                        "ssid": ssid,
+                        "rssi": rssi,
+                        "auth": int(payload.get("auth", 0) or 0),
+                    })
+                networks.sort(key=lambda x: x.get("rssi", -100), reverse=True)
+                WIFI_STATE["networks"] = networks
+                WIFI_STATE["state"] = "scanning"
+                WIFI_STATE["message"] = "正在扫描 WiFi... 已发现 %d 个网络" % len(networks)
+        elif event == "scan_end":
+            networks = WIFI_STATE.get("networks", [])
+            WIFI_STATE["state"] = "networks" if networks else "idle"
+            WIFI_STATE["message"] = (
+                "扫描完成，发现 %d 个 2.4GHz WiFi" % len(networks)
+                if networks else "没有发现 2.4GHz WiFi"
+            )
+        elif event == "connecting":
+            ssid = str(payload.get("ssid", ""))
+            WIFI_STATE["state"] = "connecting"
+            WIFI_STATE["message"] = "正在连接 WiFi：%s..." % ssid
+            WIFI_STATE["ssid"] = ssid
+        elif event == "connected":
+            ip = str(payload.get("ip", ""))
+            WIFI_STATE["state"] = "connected"
+            WIFI_STATE["ip"] = ip
+            WIFI_STATE["message"] = "WiFi 连接成功，IP：%s（板子已切换到无线模式）" % ip
+        elif event == "failed":
+            reason = str(payload.get("reason", "未知原因"))
+            WIFI_STATE["state"] = "failed"
+            WIFI_STATE["message"] = "WiFi 连接失败：%s" % reason
+    return jsonify({"ok": True})
 
 
 @app.route("/api/schedule", methods=["GET", "POST"])

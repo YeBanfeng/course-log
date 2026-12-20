@@ -24,6 +24,8 @@ SECONDARY = (159, 176, 199)
 ACCENT = (91, 155, 255)
 GREEN = (34, 197, 94)
 GREEN_TEXT = (8, 20, 38)
+WARN_YELLOW = (255, 209, 102)
+DANGER_RED = (255, 107, 107)
 HIGHLIGHT = (36, 74, 122)
 LINE = (38, 50, 68)
 TRACK = (51, 74, 99)
@@ -267,14 +269,16 @@ def render_preview(state, cover_bytes=None, page=None, wallpaper_bytes=None):
     next_min = int(state.get("next_in_min", 0) or 0)
     sched = state.get("schedule", []) or []
     has_now = any(c.get("phase") == "now" for c in sched)
-    if next_min > 0:
-        countdown = "下节 %d分" % next_min
-    elif has_now:
+    if has_now:
         countdown = "正在上课"
+        countdown_color = DANGER_RED
+    elif next_min > 0:
+        countdown = "下节 %d分" % next_min
+        countdown_color = WARN_YELLOW if next_min <= 30 else PRIMARY
     else:
         countdown = "今日无课"
-    _rect(d, 66, 19, 58, 16, GREEN, 4)
-    _scroll_text(img, d, (67, 20, 56, 14), countdown, F12, GREEN_TEXT, (95, 20), "ma", phase)
+        countdown_color = SECONDARY
+    _scroll_text(img, d, (67, 20, 56, 14), countdown, F12, countdown_color, (95, 20), "ma", phase)
 
     _scroll_text(img, d, (98, 3, 60, 15), "%s %s°C" % (weather.get("text", "天气"), weather.get("temp", 0)), F12, PRIMARY, (158, 3), "ra", phase)
     _weather_icon(d, int(weather.get("code", -1) or -1), 126, 20)
@@ -288,21 +292,21 @@ def render_preview(state, cover_bytes=None, page=None, wallpaper_bytes=None):
         song += " / " + artist
     _scroll_text(img, d, (64, 37, 94, 16), song, F12, PRIMARY, (156, 37), "ra", phase)
 
-    hl = -1
-    for i, c in enumerate(sched[:2]):
-        if c.get("highlight"):
-            hl = i
     for i, c in enumerate(sched[:2]):
         y = 55 + i * 17
-        if i == hl:
-            _rect(d, 3, 53 + i * 17, 154, 16, GREEN, 3)
         text = "%s %s" % (c.get("start", ""), c.get("name", ""))
         room = c.get("room", "") or ""
         if room:
             text += " " + room
-        _scroll_text(img, d, (4, y, 152, 15), text, F12, GREEN_TEXT if i == hl else PRIMARY, (4, y), "la", phase)
+        if c.get("phase") == "now":
+            row_color = DANGER_RED
+        elif c.get("highlight") and 0 < next_min <= 30:
+            row_color = WARN_YELLOW
+        else:
+            row_color = PRIMARY
+        _scroll_text(img, d, (4, y, 152, 15), text, F12, row_color, (4, y), "la", phase)
     if not sched:
-        _text(d, 4, 55, "今日无课", F12, PRIMARY)
+        _text(d, 4, 55, "今日无课", F12, SECONDARY)
 
     # progress bar is the separator; no playback time
     _rect(d, 4, 90, 152, 2, TRACK, 1)

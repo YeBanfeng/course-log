@@ -8,3 +8,4 @@ server/lyrics_cache/
 server/lyrics/*.lrc
 .DS_Store
 Thumbs.db
+server/wallpaper_source.dat

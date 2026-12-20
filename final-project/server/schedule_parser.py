@@ -48,12 +48,15 @@ PERIOD_RANGE_RE = re.compile(
     r"第?\s*(\d{1,2})\s*(?:-|–|—|~|～|至|到|、|,|，)\s*(\d{1,2})\s*节"
 )
 PERIOD_ONE_RE = re.compile(r"第?\s*(\d{1,2})\s*节")
+PERIOD_ONLY_RE = re.compile(
+    r"^\s*第?\s*\d{1,2}\s*(?:[-–—~～至到、,，]\s*\d{1,2})?\s*节\s*$"
+)
 ROOM_KEYWORD_RE = re.compile(r"(楼|馆|场|室|校区|线上|腾讯会议|报告厅|操场|教室)")
 ROOM_PATTERNS = [
-    re.compile(r"^[A-Za-z]{1,3}\d{2,4}[A-Za-z]?$"),
+    re.compile(r"^[A-Za-z]{1,3}\d{1,6}[A-Za-z]?$"),
     re.compile(r"^[A-Za-z]?\d{1,4}-\d{1,4}$"),
-    re.compile(r"^\d{3,4}$"),
-    re.compile(r"^[\u4e00-\u9fff]{1,4}\d{2,4}$"),
+    re.compile(r"^\d{2,6}$"),
+    re.compile(r"^[\u4e00-\u9fff]{1,4}\d{2,6}$"),
 ]
 
 
@@ -135,6 +138,7 @@ def _looks_like_room(token):
 def _split_course_room(text):
     text = re.sub(r"\s+", " ", (text or "").replace("@", " ")).strip(" \t|,;")
     text = re.sub(r"^\d+[.、)]\s*", "", text)
+    text = PERIOD_ONLY_RE.sub("", text).strip()
     if not text:
         return "", ""
     tokens = text.split(" ")
@@ -269,6 +273,8 @@ def _parse_lines(lines):
             continue
         rest = _clean_header_text(rest)
         fields = _split_fields(rest)
+        while fields and PERIOD_ONLY_RE.match(fields[0]):
+            fields.pop(0)
         if len(fields) >= 2:
             name = fields[0]
             room = fields[1]
@@ -303,6 +309,11 @@ def _normalize_schedule(data):
             name = str(item.get("name", "")).strip()
             room = str(item.get("room", "")).strip()
             if not start or not name:
+                continue
+            if PERIOD_ONLY_RE.match(name):
+                n2, r2 = _split_course_room(room)
+                name, room = n2, r2
+            if not name:
                 continue
             cleaned.append({"start": start, "end": end, "name": name, "room": room})
         cleaned.sort(key=lambda x: (x["start"], x["name"]))

@@ -2,6 +2,7 @@
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
+#include <Preferences.h>
 
 #include <TFT_eSPI.h>
 #include <lvgl.h>
@@ -33,6 +34,7 @@ static lv_obj_t *data_time;
 static lv_obj_t *data_date;
 static lv_obj_t *data_week;
 static lv_obj_t *data_countdown;
+static lv_obj_t *data_countdown_bg;
 static lv_obj_t *data_weather_text;
 static lv_obj_t *data_weather_icon;
 static lv_obj_t *data_wifi_icon;
@@ -71,6 +73,16 @@ static long last_page_rev = -1;
 static unsigned long last_poll_ms = 0;
 static unsigned long last_wifi_ms = 0;
 static int last_weather_code = -999;
+
+static Preferences wifiPrefs;
+static String wifi_ssid;
+static String wifi_password;
+static String wifi_api_base;
+static bool wifi_has_creds = false;
+static bool wifi_mode = false;
+static String wifi_cover_key;
+static int wifi_cover_rev = -1;
+static int wifi_wallpaper_rev = -999;
 
 #if PAGE_BUTTON_PIN >= 0
 static bool button_was_down = false;
@@ -307,8 +319,9 @@ static void create_ui(void)
                            56, 2, 40, 15, LV_LABEL_LONG_DOT);
     lv_obj_set_style_text_align(data_week, LV_TEXT_ALIGN_CENTER, 0);
 
-    make_rect(p, 66, 19, 58, 16, 0x22C55E, 4);
-    data_countdown = make_label(p, "下节 --", &cjk12, 0x081426,
+    data_countdown_bg = make_rect(p, 66, 19, 58, 16, 0x22C55E, 4);
+    lv_obj_add_flag(data_countdown_bg, LV_OBJ_FLAG_HIDDEN);
+    data_countdown = make_label(p, "下节 --", &cjk12, 0x9FB0C7,
                                 67, 20, 56, 14, LV_LABEL_LONG_DOT);
     lv_obj_set_style_text_align(data_countdown, LV_TEXT_ALIGN_CENTER, 0);
 
@@ -414,12 +427,22 @@ static void create_ui(void)
     show_page(0);
 }
 
-static void connect_wifi(unsigned long timeout_ms)
+static String default_api_base()
 {
-    if (WiFi.status() == WL_CONNECTED) return;
+    String url = String(API_URL);
+    int idx = url.lastIndexOf("/api/state");
+    if (idx > 0) return url.substring(0, idx);
+    return url;
+}
+
+static bool connect_wifi_creds(const String &ssid, const String &password, unsigned long timeout_ms)
+{
+    if (WiFi.status() == WL_CONNECTED && WiFi.SSID() == ssid) return true;
     WiFi.mode(WIFI_STA);
     WiFi.setSleep(false);
-    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+    WiFi.disconnect();
+    delay(80);
+    WiFi.begin(ssid.c_str(), password.c_str());
     unsigned long start = millis();
     while (WiFi.status() != WL_CONNECTED && millis() - start < timeout_ms) {
         lv_timer_handler();
@@ -428,43 +451,77 @@ static void connect_wifi(unsigned long timeout_ms)
     if (WiFi.status() == WL_CONNECTED) {
         Serial.print("WiFi connected, IP: ");
         Serial.println(WiFi.localIP());
-    } else {
-        Serial.println("WiFi connect timeout");
+        return true;
     }
+    Serial.println("WiFi connect timeout");
+    return false;
+}
+
+static void connect_wifi(unsigned long timeout_ms)
+{
+    connect_wifi_creds(wifi_mode && wifi_has_creds ? wifi_ssid : String(WIFI_SSID),
+                       wifi_mode && wifi_has_creds ? wifi_password : String(WIFI_PASSWORD),
+                       timeout_ms);
+}
+
+static void load_wifi_config()
+{
+    wifi_ssid = "";
+    wifi_password = "";
+    wifi_api_base = "";
+    wifiPrefs.begin("yuncun", true);
+    wifi_ssid = wifiPrefs.getString("ssid", "");
+    wifi_password = wifiPrefs.getString("pass", "");
+    wifi_api_base = wifiPrefs.getString("api", "");
+    wifiPrefs.end();
+    if (wifi_api_base.isEmpty()) wifi_api_base = default_api_base();
+    wifi_has_creds = wifi_ssid.length() > 0;
+}
+
+static void save_wifi_config()
+{
+    wifiPrefs.begin("yuncun", false);
+    wifiPrefs.putString("ssid", wifi_ssid);
+    wifiPrefs.putString("pass", wifi_password);
+    wifiPrefs.putString("api", wifi_api_base);
+    wifiPrefs.end();
+}
+
+static void update_link_icon()
+{
+    if (data_wifi_icon == NULL) return;
+#if USE_SERIAL_LINK
+    bool wifi_linked = wifi_mode && WiFi.status() == WL_CONNECTED;
+    lv_label_set_text(data_wifi_icon, wifi_linked ? LV_SYMBOL_WIFI : LV_SYMBOL_USB);
+#else
+    lv_label_set_text(data_wifi_icon, LV_SYMBOL_WIFI);
+#endif
 }
 
 static void set_online(bool online)
 {
-#if USE_SERIAL_LINK
-    uint32_t color = online ? 0x2F6BD8 : 0x9FB0C7;
-#else
-    uint32_t color = online ? 0x2E9E5B : 0x9FB0C7;
-#endif
+    bool wifi_linked = wifi_mode && WiFi.status() == WL_CONNECTED;
+    uint32_t color = online ? (wifi_linked ? 0x2E9E5B : 0x2F6BD8) : 0x9FB0C7;
     lv_obj_set_style_text_color(data_wifi_icon, lv_color_hex(color), 0);
+    update_link_icon();
 }
 
 static void report_page(int page)
 {
-#if USE_SERIAL_LINK
+    if (wifi_mode && WiFi.status() == WL_CONNECTED) {
+        String base = wifi_api_base.length() ? wifi_api_base : default_api_base();
+        WiFiClient client;
+        HTTPClient http;
+        http.setTimeout(1000);
+        if (!http.begin(client, base + "/api/device-page")) return;
+        http.addHeader("Content-Type", "application/json");
+        String body = String("{\"page\":") + String(page) + "}";
+        http.POST(body);
+        http.end();
+        return;
+    }
     Serial.print("PAGE:");
     Serial.println(page);
-    return;
-#else
-    if (WiFi.status() != WL_CONNECTED) return;
-    String url = String(API_URL);
-    int idx = url.lastIndexOf("/api/state");
-    if (idx <= 0) return;
-    url = url.substring(0, idx) + "/api/device-page";
-
-    WiFiClient client;
-    HTTPClient http;
-    http.setTimeout(1000);
-    if (!http.begin(client, url)) return;
-    http.addHeader("Content-Type", "application/json");
-    String body = String("{\"page\":") + String(page) + "}";
-    http.POST(body);
-    http.end();
-#endif
 }
 
 static void update_ui(JsonObject root)
@@ -490,6 +547,7 @@ static void update_ui(JsonObject root)
     int highlight_idx = -1;
     int count = 0;
     bool has_now = false;
+    uint32_t row_colors[2] = {0xF2F4F8, 0xF2F4F8};
     for (JsonObject item : schedule) {
         if (count < 2) {
             String line = String(item["start"].as<String>()) + " " + String(item["name"].as<String>());
@@ -498,6 +556,12 @@ static void update_ui(JsonObject root)
                 line += " " + room;
             }
             set_text(data_schedule_row[count], line);
+            String phase = item["phase"].as<String>();
+            if (phase == "now") {
+                row_colors[count] = 0xFF6B6B;
+            } else if ((item["highlight"] | false) && next_in_min > 0 && next_in_min <= 30) {
+                row_colors[count] = 0xFFD166;
+            }
             if (item["highlight"] | false) {
                 highlight_idx = count;
             }
@@ -512,28 +576,32 @@ static void update_ui(JsonObject root)
     }
     if (count == 0) {
         set_text(data_schedule_row[0], "今日无课");
+        row_colors[0] = 0x9FB0C7;
     }
 
-    if (highlight_idx >= 0) {
-        lv_obj_set_pos(data_schedule_hl, 3, 53 + highlight_idx * 17);
-        lv_obj_clear_flag(data_schedule_hl, LV_OBJ_FLAG_HIDDEN);
-    } else {
-        lv_obj_add_flag(data_schedule_hl, LV_OBJ_FLAG_HIDDEN);
-    }
+    // No green background highlight; color carries the urgency of the lesson.
+    lv_obj_add_flag(data_schedule_hl, LV_OBJ_FLAG_HIDDEN);
     for (int i = 0; i < 2; i++) {
-        lv_obj_set_style_text_color(data_schedule_row[i],
-                                    lv_color_hex(i == highlight_idx ? 0x081426 : 0xF2F4F8), 0);
+        lv_obj_set_style_text_color(data_schedule_row[i], lv_color_hex(row_colors[i]), 0);
     }
 
+    // The old green pill is intentionally gone; urgency is conveyed by color.
     String countdown;
-    if (next_in_min > 0) {
-        countdown = String("下节 ") + String(next_in_min) + "分";
-    } else if (has_now) {
+    uint32_t countdown_color = 0x9FB0C7;
+    if (has_now) {
         countdown = "正在上课";
+        countdown_color = 0xFF6B6B;  // bright red for contrast on the dark header
+    } else if (next_in_min > 0) {
+        countdown = String("下节 ") + String(next_in_min) + "分";
+        countdown_color = next_in_min <= 30 ? 0xFFD166 : 0xF2F4F8;
     } else {
         countdown = "今日无课";
+        countdown_color = 0x9FB0C7;  // same secondary color as the weekday/date
     }
     set_text(data_countdown, countdown);
+    lv_obj_set_style_text_color(data_countdown, lv_color_hex(countdown_color), 0);
+    // The old green pill is intentionally gone; urgency is conveyed by color.
+    lv_obj_add_flag(data_countdown_bg, LV_OBJ_FLAG_HIDDEN);
 
     JsonObject weather = root["weather"].as<JsonObject>();
     int weather_code = weather["code"] | -1;
@@ -673,6 +741,84 @@ static void apply_wallpaper(int w, int h, int len)
     }
 }
 
+static void scan_wifi_networks()
+{
+    Serial.println("WIFI_SCAN_BEGIN");
+    bool was_connected = WiFi.status() == WL_CONNECTED;
+    WiFi.mode(WIFI_STA);
+    WiFi.disconnect();
+    delay(120);
+    int n = WiFi.scanNetworks(false, true);
+    if (n < 0) n = 0;
+    for (int i = 0; i < n; i++) {
+        String ssid = WiFi.SSID(i);
+        if (ssid.length() == 0) continue;
+        Serial.print("WIFI_NET ");
+        Serial.print(WiFi.RSSI(i));
+        Serial.print(" ");
+        Serial.print((int)WiFi.encryptionType(i));
+        Serial.print(" ");
+        Serial.println(ssid);
+    }
+    WiFi.scanDelete();
+    Serial.println("WIFI_SCAN_END");
+    if (was_connected && wifi_has_creds) {
+        if (connect_wifi_creds(wifi_ssid, wifi_password, 5000)) {
+            Serial.print("WIFI_OK ");
+            Serial.println(WiFi.localIP());
+        }
+    }
+}
+
+static void handle_wifi_command(JsonObject doc)
+{
+    String cmd = doc["cmd"] | "";
+    if (cmd == "wifi_scan") {
+        scan_wifi_networks();
+        return;
+    }
+    if (cmd == "wifi_off") {
+        WiFi.disconnect();
+        wifi_mode = false;
+        set_online(false);
+        Serial.println("WIFI_OFF");
+        return;
+    }
+    if (cmd != "wifi_connect") return;
+
+    String ssid = doc["ssid"] | "";
+    String password = doc["password"] | "";
+    String api_base = doc["api_base"] | "";
+    if (api_base.isEmpty()) api_base = default_api_base();
+    while (api_base.endsWith("/")) api_base.remove(api_base.length() - 1);
+    if (ssid.isEmpty()) {
+        Serial.println("WIFI_FAIL missing ssid");
+        return;
+    }
+
+    Serial.print("WIFI_CONNECTING ");
+    Serial.println(ssid);
+    if (!connect_wifi_creds(ssid, password, 15000)) {
+        Serial.println("WIFI_FAIL timeout");
+        return;
+    }
+
+    wifi_ssid = ssid;
+    wifi_password = password;
+    wifi_api_base = api_base;
+    wifi_has_creds = true;
+    wifi_mode = true;
+    wifi_cover_key = "";
+    wifi_cover_rev = -1;
+    wifi_wallpaper_rev = -999;
+    save_wifi_config();
+    last_poll_ms = millis() - API_POLL_MS;
+    last_wifi_ms = millis();
+    update_link_icon();
+    Serial.print("WIFI_OK ");
+    Serial.println(WiFi.localIP());
+}
+
 static void process_state_line(const String &payload)
 {
     JsonDocument doc;
@@ -683,7 +829,15 @@ static void process_state_line(const String &payload)
         set_online(false);
         return;
     }
-    update_ui(doc.as<JsonObject>());
+    JsonObject root = doc.as<JsonObject>();
+    if (root["cmd"].is<const char *>()) {
+        handle_wifi_command(root);
+        return;
+    }
+    // Keep accepting USB state even while WiFi is linked. This gives a safe
+    // fallback when the PC and board are temporarily on different networks;
+    // unplugging USB still leaves the HTTP polling path active.
+    update_ui(root);
     set_online(true);
 }
 
@@ -746,6 +900,66 @@ static void process_serial_input(void)
     }
 }
 
+static bool http_get_binary(const String &url, uint8_t *buf, size_t len)
+{
+    WiFiClient client;
+    HTTPClient http;
+    http.setTimeout(3000);
+    if (!http.begin(client, url)) return false;
+    int code = http.GET();
+    if (code != HTTP_CODE_OK) {
+        http.end();
+        return false;
+    }
+    WiFiClient *stream = http.getStreamPtr();
+    if (!stream) {
+        http.end();
+        return false;
+    }
+    stream->setTimeout(1200);
+    size_t got = 0;
+    unsigned long start = millis();
+    while (got < len && millis() - start < 5000) {
+        size_t n = stream->readBytes(buf + got, (size_t)min((int)(len - got), 1024));
+        if (n == 0) {
+            if (!stream->connected()) break;
+            delay(5);
+            continue;
+        }
+        got += n;
+    }
+    http.end();
+    return got == len;
+}
+
+static void fetch_remote_images(JsonObject root)
+{
+    String base = wifi_api_base.length() ? wifi_api_base : default_api_base();
+    String key = root["lyrics"]["cover_key"] | "";
+    int cover_rev = root["cover_rev"] | 0;
+    if (key != wifi_cover_key || cover_rev != wifi_cover_rev) {
+        if (key.length() == 0) {
+            apply_cover(0, 0, 0);
+            wifi_cover_key = "";
+            wifi_cover_rev = cover_rev;
+        } else if (http_get_binary(base + "/api/cover.raw?key=" + key, cover_in, sizeof(cover_in))) {
+            apply_cover(80, 64, (int)sizeof(cover_in));
+            wifi_cover_key = key;
+            wifi_cover_rev = cover_rev;
+        }
+    }
+
+    int rev = root["wallpaper_rev"] | 0;
+    if (rev != wifi_wallpaper_rev) {
+        if (rev > 0 && http_get_binary(base + "/api/wallpaper.raw", cover_in, sizeof(cover_in))) {
+            apply_wallpaper(80, 64, (int)sizeof(cover_in));
+        } else {
+            apply_wallpaper(0, 0, 0);
+        }
+        wifi_wallpaper_rev = rev;
+    }
+}
+
 static void poll_server(void)
 {
     if (WiFi.status() != WL_CONNECTED) {
@@ -759,7 +973,8 @@ static void poll_server(void)
     WiFiClient client;
     HTTPClient http;
     http.setTimeout(1500);
-    if (!http.begin(client, API_URL)) {
+    String base = wifi_api_base.length() ? wifi_api_base : default_api_base();
+    if (!http.begin(client, base + "/api/state")) {
         set_online(false);
         return;
     }
@@ -784,6 +999,7 @@ static void poll_server(void)
 
     update_ui(doc.as<JsonObject>());
     set_online(true);
+    fetch_remote_images(doc.as<JsonObject>());
 }
 
 void setup()
@@ -818,15 +1034,21 @@ void setup()
     create_ui();
     lv_timer_handler();
 
-#if USE_SERIAL_LINK
     Serial.println("Yuncun Station starting (USB serial)...");
     serialLine.reserve(2048);
-    last_poll_ms = millis();
-#else
-    Serial.println("Yuncun Station starting (WiFi)...");
-    connect_wifi(12000);
+    load_wifi_config();
+    if (wifi_has_creds) {
+        if (connect_wifi_creds(wifi_ssid, wifi_password, 8000)) {
+            wifi_mode = true;
+            Serial.print("WIFI_OK ");
+            Serial.println(WiFi.localIP());
+        } else {
+            Serial.println("WIFI_FAIL timeout");
+        }
+    }
+    update_link_icon();
     last_poll_ms = millis() - API_POLL_MS;
-#endif
+    last_wifi_ms = millis();
 }
 
 void loop()
@@ -845,19 +1067,21 @@ void loop()
     button_was_down = down;
 #endif
 
-#if USE_SERIAL_LINK
     process_serial_input();
-#else
-    if (now - last_poll_ms >= API_POLL_MS) {
-        last_poll_ms = now;
-        poll_server();
-    }
 
-    if (WiFi.status() != WL_CONNECTED && now - last_wifi_ms > 5000) {
-        last_wifi_ms = now;
-        WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+    if (wifi_mode) {
+        if (WiFi.status() != WL_CONNECTED && now - last_wifi_ms > 5000) {
+            last_wifi_ms = now;
+            if (wifi_has_creds) {
+                connect_wifi_creds(wifi_ssid, wifi_password, 3000);
+                update_link_icon();
+            }
+        }
+        if (WiFi.status() == WL_CONNECTED && now - last_poll_ms >= API_POLL_MS) {
+            last_poll_ms = now;
+            poll_server();
+        }
     }
-#endif
 
     delay(5);
 }

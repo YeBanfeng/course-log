@@ -30,23 +30,23 @@
 ### 数据页（深色）
 
 - 时间、日期、星期；
-- 教学周 + “下节 X 分”倒计时；
+- 教学周 + 下节/正在上课状态；半小时以上白色、半小时内黄色、正在上课红色、无课灰色，不再使用绿色胶囊底；
 - 天气文字、天气图标、WiFi/USB 连接图标；
 - 最多 2 条课程，显示“时间 + 课程名 + 教室”；
   - 保留当前课和已结束 10 分钟内的课；
-  - 下一节（没有下一节时回退当前课）使用亮绿色底色、深色文字，保证高对比度；
+  - 课程文字按状态着色：当前课红色，半小时内下一节黄色，半小时以上白色，无课灰色；不再使用绿色底色高亮；
 - 歌名/歌手合并为一行，字号与左侧日程相同，右对齐；
 - 当前歌词 + 下一句歌词（只显示两行）；单行文字超出宽度时自动循环滚动；
 - 全宽、细进度条（不显示播放时间）；
 - 主页面带天气氛围背景：晴/多云/雨/雪/雷按天气代码切换暗色渐变，
   并叠加低透明度太阳、云层；天气图标使用透明背景，顶部分隔条已移除；
 - 可在电脑端上传自定义壁纸；壁纸会裁成 80×64、压暗虚化后**全屏**铺在数据页，
-  清除壁纸后自动恢复天气背景；
+  清除壁纸后自动恢复天气背景；主页壁纸的亮度和虚化可在控制台滑杆或 `/api/appearance` 调整；
 - 深色背景，所有正文使用 12px 中文字体，歌词当前句 14px。
 
 ### 歌词氛围页
 
-- 当前歌曲的**专辑封面作为暗化、虚化背景**；
+- 当前歌曲的**专辑封面作为背景**，亮度和虚化可在控制台或 `/api/appearance` 调整；
 - 封面不可用时回退到深色渐变 + 云层/光晕；
 - 当前歌词大号显示，后两句缩小显示；单行超出宽度时循环滚动；
 - 歌名、歌手、时间；
@@ -68,7 +68,7 @@
 - 如果串口桥未运行，会在后台启动 `serial_bridge.py`；
 - 以独立应用窗口打开控制台（Edge `--app` 模式，没有地址栏和标签栏）；
 - 窗口左侧是 **电脑端投影**：按当前显示数据实时渲染，并跟随设备当前页；
-- 可以直接在窗口里切换页面、上传/清除壁纸、上传并识别课程表。
+- 可以在窗口里切换页面、上传/清除壁纸、调整壁纸亮度/虚化、扫描并连接 2.4GHz WiFi、上传并识别课程表。
 
 投影是按当前数据渲染的电脑端预览，不是从 TFT 回读的照片；页面布局与固件保持一致，超宽单行文字也会循环滚动。
 如果只想启动后台服务而不打开窗口：
@@ -236,10 +236,10 @@ API: http://<电脑IP>:8787/api/state
 - 歌词自动读取网易云；本地 LRC 可放到 `server/lyrics/`。
 - 封面临时处理依赖 Pillow；真实进度依赖网易云本机日志 `cloudmusic.elog`。
 
-### USB 串口模式（当前使用）
+### USB + WiFi 双模式（当前固件）
 
-如果 ESP32 连不上校园网 WiFi（部分 5GHz 或开启隔离的网络），可以使用
-USB 串口作为数据通道；电脑端控制台仍可控制页面和内容。
+固件开机先用 USB 串口作为配置和备用数据通道；在控制台“连接 WiFi”里扫描并选择 2.4GHz 网络后，板子会把凭据保存到 NVS 并直接 HTTP 轮询 `/api/state`、封面和壁纸。
+当前电脑的 `ZJU-WiFi` 是 5GHz，ESP32-S3 只能连接 2.4GHz；实际无线控制时电脑和板子需要处于同一个 2.4GHz 热点/路由器下。
 
 电脑端另开一个窗口：
 
@@ -257,10 +257,14 @@ python serial_bridge.py --port COM12
 #define SERIAL_BAUD 115200
 ```
 
-串口桥会推送 `/api/state` JSON；歌曲变化时还会发送 `COVER 80 64 10240`
+串口桥会推送 `/api/state` JSON；歌曲变化或外观 revision 变化时还会发送 `COVER 80 64 10240`
 头和 10,240 字节封面数据。开发板按 BOOT 切页时会回传 `PAGE:n`，桥接脚本再调用
-`/api/device-page`。切换回 WiFi 时把 `USE_SERIAL_LINK` 改成 0，重新编译并填写
-WiFi 名称/密码即可。
+`/api/device-page`。
+
+WiFi 连接入口在控制台左侧“连接 WiFi”：点“扫描 2.4GHz WiFi”，选择网络、输入密码、点“连接 WiFi”。
+状态会依次显示“正在扫描”“正在连接”“WiFi 连接成功，IP：…”。配置经 USB 串口下发给板子，成功后保存到 NVS；掉电重启会自动重连。
+`SWJTU-WiFi` 实测可连接并获取 IP；要真正无线回连电脑，电脑也必须连接同一个 2.4GHz 网络。
+WiFi 模式拉取状态和图片失败时，串口桥仍然作为 USB 备用通道继续控制屏幕。
 
 ### 接口
 
@@ -276,11 +280,30 @@ WiFi 名称/密码即可。
 | POST | `/api/wallpaper` | 上传主页面壁纸（multipart `file`） |
 | DELETE | `/api/wallpaper` | 清除壁纸，恢复天气背景 |
 | GET | `/api/wallpaper.raw` | 当前壁纸的 80×64 RGB565 数据 |
+| GET/POST | `/api/appearance` | 读取/调整主页和氛围页亮度、虚化；POST 示例见下 |
+| GET | `/api/wifi/status` | 扫描结果、连接状态、IP |
+| POST | `/api/wifi/scan` | 让板子扫描 2.4GHz WiFi |
+| POST | `/api/wifi/connect` | 让板子连接 `{ssid,password}` |
+| POST | `/api/wifi/off` | 断开 WiFi，回到 USB 通道 |
+| GET | `/api/device-command` | 串口桥读取待下发的设备命令 |
+| POST | `/api/wifi/event` | 串口桥回传扫描/连接事件 |
 | GET | `/api/schedule` | 当前每周课程表 |
 | POST | `/api/schedule` | 保存每周课程表 JSON |
 | POST | `/api/schedule/parse` | 从文本识别课程表 |
 | GET | `/api/health` | 服务、媒体会话、elog 进度、缓存状态 |
 | GET | `/` | 电脑端 Web 控制台 |
+
+亮度/虚化接口示例：
+
+```json
+POST /api/appearance
+{
+  "main": {"brightness": 0.80, "blur": 1.2},
+  "ambiance": {"brightness": 0.70, "blur": 1.6}
+}
+```
+
+亮度范围 0.05–1.5，虚化范围 0–6；`main` 是数据页上传壁纸，`ambiance` 是歌词页专辑封面。
 
 `/api/state` 关键字段：
 
@@ -309,13 +332,13 @@ BOOT 本地切页不会被服务器旧的 page 值立即覆盖。
 ## 固件配置与编译
 
 1. 修改 `firmware/desk_radio/config.h`：
-   - 当前 USB 模式：`USE_SERIAL_LINK=1`，无需 WiFi；
-   - WiFi 模式：`USE_SERIAL_LINK=0`，填写 WiFi 名称/密码和 `API_URL`。
+   - 当前固件：`USE_SERIAL_LINK=1`，USB 串口用于 WiFi 配置和备用通道；
+   - WiFi 名称/密码在控制台通过 USB 下发，不需要改 `config.h`；`API_URL` 仍可作为首次默认地址。
 2. 在 Arduino IDE 中打开 `desk_radio.ino`，选择：
    - ESP32S3 Dev Module；
    - Flash Size 16MB；
    - Flash Mode DIO 80MHz；
-   - Partition Scheme Huge APP；
+   - Partition Scheme Custom（使用工程内 `partitions.csv`，4MB APP）；
    - PSRAM OPI PSRAM；
    - Upload Mode UART0 / Hardware CDC。
 3. `build_opt.h` 会被 Arduino IDE 自动读取，不需要手动改 TFT_eSPI 的 `User_Setup.h`。
@@ -327,17 +350,17 @@ Arduino CLI：
 ```powershell
 cd <项目目录>
 $cli = 'D:\Arduino\Arduino IDE\resources\app\lib\backend\resources\arduino-cli.exe'
-& $cli compile --fqbn "esp32:esp32:esp32s3:FlashMode=dio,FlashSize=16M,PartitionScheme=huge_app,PSRAM=opi" .\firmware\desk_radio
-& $cli upload -p COM12 --fqbn "esp32:esp32:esp32s3:FlashMode=dio,FlashSize=16M,PartitionScheme=huge_app,PSRAM=opi" .\firmware\desk_radio
+& $cli compile --fqbn "esp32:esp32:esp32s3:FlashMode=dio,FlashSize=16M,PartitionScheme=custom,PSRAM=opi" .\firmware\desk_radio
+& $cli upload -p COM12 --fqbn "esp32:esp32:esp32s3:FlashMode=dio,FlashSize=16M,PartitionScheme=custom,PSRAM=opi" .\firmware\desk_radio
 ```
 
 依赖库：TFT_eSPI 2.5.43、LVGL 8.3.11、ArduinoJson 7.4.3、arduino-esp32 3.3.12。
 
-最近一次编译（含封面、壁纸和主页面天气背景）：
+最近一次编译（含 WiFi、封面、壁纸、主页面天气背景、日程着色）：
 
 ```text
-Sketch uses 2880644 bytes (91%) of program storage space.
-Global variables use 193496 bytes (59%) of dynamic memory, leaving 134184 bytes.
+Sketch uses 3435899 bytes of the custom 4MB APP partition.
+Global variables use 212676 bytes (64%) of dynamic memory, leaving 115004 bytes.
 ```
 
 封面和壁纸各占约 40KB 放大缓冲，合计约 80KB；桌面投影端不占用 ESP32 资源。
@@ -345,18 +368,18 @@ Global variables use 193496 bytes (59%) of dynamic memory, leaving 134184 bytes.
 
 ## 已知限制
 
-- 部分 5GHz 或开启隔离的校园网 WiFi 可能无法让 ESP32-S3 连接，此时使用 USB 串口桥；
-  WiFi 模式代码保留，换到 2.4GHz 热点后可切回。
+- ESP32-S3 只支持 2.4GHz；5GHz 校园网或开启 AP 隔离的网络不能作为无线回连通道。
+  当前已实现 USB 配置 + WiFi 运行 + USB 备用回退，并实测 `SWJTU-WiFi` 连接成功。
 - 已通过实物屏幕验证：数据页、歌词氛围页、封面背景、BOOT 切页、控制台远程切页、
-  课程+教室显示、绿色当前日程高亮、拖动进度后的同步。
+  课程+教室显示、日程/倒计时按状态着色、拖动进度后的同步；WiFi 扫描和连接成功提示已实测。
 - 已烧录并可通过电脑端投影查看：主页面天气背景、上传壁纸/恢复天气背景、
   氛围页进度条上移及右下角时间。壁纸上传、投影和桌面快捷方式已实测。
 - 网易云真实进度依赖本机 `cloudmusic.elog`；若日志不存在、版本改变或客户端退出，
   会自动退回歌曲切换后的计时兜底。软件界面已移除歌词/进度手动覆盖表单，但后端接口仍保留。
 - 网易云没有 LRC 的歌曲会尝试 LRCLIB；纯文本歌词只有近似时间轴，两者都没有时显示
   “暂无歌词”。可把精确 `.lrc` 放进 `server/lyrics/`。
-- 日程最多显示 2 条；当前课与已结束 10 分钟内的课会保留，下一节使用绿色高亮。
-- 课程名或教室特别长时会按宽度省略，数据仍以接口中的 `name`/`room` 为准。
+- 日程最多显示 2 条；当前课红色、半小时内下一节黄色、半小时以上白色、无课灰色，不再使用绿色底。
+- 课程名/教室或歌词等超宽单行会自动循环滚动；短文本保持原有对齐方式。
 - 控制台是局域网无鉴权页面，只建议在本地演示网络使用。
 - 课程表解析支持常见的逐行文本、CSV/制表符、Markdown 表格和按星期分列的课表网格；
   识别结果会先显示在可编辑 JSON 中，保存前可以校正。
