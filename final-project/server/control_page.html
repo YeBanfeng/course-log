@@ -117,7 +117,7 @@
 
       <div class="card">
         <h2>跨网络访问（ngrok 固定域名）</h2>
-        <p class="hint">一次性：安装 ngrok，注册账号，在 ngrok 控制台保留一个免费固定域名。之后都在这里操作，不需要手动敲隧道命令。电脑登录 Windows 后会自动启动 ngrok；板子会自动切换到公网地址，不需要重新填 IP。</p>
+        <p class="hint">一次性：<a href="https://dashboard.ngrok.com/signup" target="_blank" rel="noopener">注册 ngrok</a>，复制 <a href="https://dashboard.ngrok.com/get-started/your-authtoken" target="_blank" rel="noopener">Authtoken</a>，并在 <a href="https://dashboard.ngrok.com/cloud-edge/domains" target="_blank" rel="noopener">Domains</a> 保留一个免费固定域名。之后都在这里操作，不需要手动敲隧道命令。电脑登录 Windows 后会自动启动 ngrok；板子会自动切换到公网地址，不需要重新填 IP。</p>
 
         <label class="field">ngrok authtoken（仅用于调用一次 ngrok config add-authtoken，不保存在本项目）</label>
         <input type="password" id="ngrokAuthtoken" autocomplete="off" placeholder="粘贴 ngrok dashboard 的 Authtoken">
